@@ -1,0 +1,72 @@
+export type Tx = { id: string; kind: "income" | "expense"; amount: number; entry_date: string; department_id: number | null; product_id: number | null; quantity: number | null; unit_price: number | null; category: string | null; payment_method: string | null; description: string | null; created_by: string; source_record: string | null };
+export type Rec = { id: string; form: string; data: Record<string, string | number> };
+export const n = (v: unknown) => Number(v) || 0;
+export const ugx = (v: number) => "UGX " + Math.round(v).toLocaleString("en-US");
+export const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Kampala" });
+export const of = (recs: Rec[], form: string) => recs.filter(r => r.form === form).map(r => r.data);
+export function totals(tx: Tx[]) {
+  const sum = (f: (t: Tx) => boolean) => tx.filter(f).reduce((a, t) => a + n(t.amount), 0);
+  const income = sum(t => t.kind === "income"), expense = sum(t => t.kind === "expense");
+  return { income, expense, profit: income - expense, sales: sum(t => t.kind === "income" && (t.product_id != null || t.category === "Sales")) };
+}
+/** months is 1, 3 or 12; month is "YYYY-MM" */
+export function period(month: string, months: number) {
+  const [y, m] = month.split("-").map(Number), first = Math.floor((m - 1) / months) * months + 1;
+  const pad = (x: number) => String(x).padStart(2, "0");
+  return { from: `${y}-${pad(first)}-01`, to: `${y}-${pad(first + months - 1)}-31` };
+}
+export const inPeriod = (date: string, p: { from: string; to: string }) => date >= p.from && date <= p.to;
+/** Internal transfers count for departments only, never for whole-farm totals. */
+export function departments(tx: Tx[], transfers: Rec["data"][], list: { id: number; name: string }[]) {
+  return list.map(d => {
+    const t = totals(tx.filter(x => x.department_id === d.id));
+    let { income, expense } = t;
+    for (const r of transfers) {
+      const value = n(r.Quantity) * n(r["Unit cost"]), source = r.Crop === "Beans" ? "Beans Production" : "Maize Production";
+      if (d.name === source) income += value;
+      if (d.name === r["Receiving department"]) expense += value;
+    }
+    return { name: d.name, income, expense, profit: income - expense };
+  });
+}
+export function stock(recs: Rec[]) {
+  const m: Record<string, { item: string; unit: string; qty: number; bought: number; cost: number }> = {};
+  for (const r of recs) {
+    if (r.form !== "Stock in" && r.form !== "Stock out") continue;
+    const key = String(r.data.Item).trim().toLowerCase();
+    const s = (m[key] ??= { item: String(r.data.Item).trim(), unit: "", qty: 0, bought: 0, cost: 0 });
+    const q = n(r.data.Quantity);
+    if (r.form === "Stock in") { s.qty += q; s.bought += q; s.cost += n(r.data.Cost); s.unit ||= String(r.data.Unit ?? ""); } else s.qty -= q;
+  }
+  return Object.values(m).map(s => ({ ...s, value: s.bought ? (s.cost / s.bought) * s.qty : 0 }));
+}
+export function animals(recs: Rec[]) {
+  const c: Record<string, number> = {};
+  for (const d of of(recs, "Livestock movement")) {
+    const k = String(d["Animal type"]);
+    c[k] = (c[k] ?? 0) + (["Death", "Sale", "Transfer Out"].includes(String(d.Movement)) ? -1 : 1) * n(d.Quantity);
+  }
+  for (const b of batches(recs)) if (b.alive) c["Broilers"] = (c["Broilers"] ?? 0) + b.alive;
+  for (const d of of(recs, "Plant register")) c[String(d.Plant)] = (c[String(d.Plant)] ?? 0) + n(d.Quantity);
+  return c;
+}
+export function batches(recs: Rec[]) {
+  return of(recs, "Broiler batch").map(b => {
+    const code = String(b["Batch code"]);
+    const acts = of(recs, "Batch activity").filter(a => String(a["Batch code"]).toLowerCase() === code.toLowerCase());
+    const sum = (k: string, f: (a: string) => boolean) => acts.filter(a => f(String(a.Activity))).reduce((t, a) => t + n(a[k]), 0);
+    const placed = n(b["Chicks placed"]), died = sum("Birds", a => a === "Death"), sold = sum("Birds", a => a === "Sale");
+    const cost = sum("Amount", a => a !== "Sale" && a !== "Death"), sales = sum("Amount", a => a === "Sale");
+    return { code, placed, died, sold, alive: placed - died - sold, cost, sales, profit: sales - cost, mortality: placed ? (died / placed) * 100 : 0, costPerBird: placed - died > 0 ? cost / (placed - died) : 0 };
+  });
+}
+/** straight-line depreciation */
+export function assetValue(d: Rec["data"], on = today()) {
+  const cost = n(d.Cost), salvage = Math.min(n(d["Salvage value"]), cost), life = n(d["Useful life (years)"]);
+  if (!life || !d["Purchase date"]) return cost;
+  const years = Math.max(0, (Date.parse(on) - Date.parse(String(d["Purchase date"]))) / 31557600000);
+  return Math.round(cost - (cost - salvage) * Math.min(1, years / life));
+}
+export const netPay = (d: Rec["data"]) => n(d["Basic pay"]) + n(d.Allowances) - n(d.Deductions);
+export const owed = (recs: Rec[]) => of(recs, "Customers & debts").reduce((a, d) => a + n(d.Invoiced) - n(d.Paid), 0);
+export const liabilities = (recs: Rec[]) => of(recs, "Liability").reduce((a, d) => a + n(d["Original amount"]) - n(d.Repaid), 0);

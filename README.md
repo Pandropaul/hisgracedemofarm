@@ -1,14 +1,29 @@
-FARM ACCOUNTING DASHBOARD - VERCEL DEPLOYMENT
+# His Grace Demo Farm (hisgrace) - version 1
 
-This is a static HTML project prepared for deployment on Vercel.
+Next.js, React, TypeScript, Tailwind CSS and Supabase.
 
-DEPLOYMENT
-1. Extract this folder if you downloaded the ZIP.
-2. Create a GitHub repository and upload index.html (or upload the folder using your preferred Git workflow).
-3. In Vercel, choose Add New -> Project and import the repository.
-4. For a plain HTML project, leave Framework Preset as Other.
-5. Leave Build Command and Output Directory empty unless Vercel requests otherwise.
-6. Deploy. Vercel will provide a public URL to share with your customer.
+## Run on your computer
+Needs Node.js 22.6 or newer. Open this folder in Visual Studio Code (or Visual Studio: Open Folder).
 
-IMPORTANT
-The dashboard uses JavaScript and browser localStorage. Data saved in localStorage is stored separately in each browser/device; it is not a shared central database. Test the deployed site before relying on it with customer data.
+    npm install
+    cp .env.example .env.local
+    npm run dev        # http://localhost:3000
+    npm test
+    npm run build
+
+## Database (Supabase SQL Editor)
+- Existing His Grace project that already ran 001 to 003: run `supabase/004_app_v1.sql` only.
+- Brand new project: run 001, 002, 003, 004 in order, then make yourself owner:
+  `update profiles set role='owner', active=true where id=(select id from auth.users where email='YOU');`
+
+## Deploy on Vercel
+Import the GitHub repository (framework: Next.js). To create logins inside the app, add the
+environment variable `SUPABASE_SERVICE_ROLE_KEY` and redeploy. Never commit that key.
+
+## Who sees what
+- owner: everything
+- manager: everything except Reports, Approvals, Prices, Users, Audit
+- staff: income entries for this month, animal health, stock in/out, weather, password
+
+## Not in version 1
+Email alerts; offline saving for registers (income and expense entries do queue offline).
