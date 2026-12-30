@@ -1,4 +1,5 @@
 "use client";
+import { useAdder } from "./Adder";
 import { isValidElement, useMemo, useRef, useState, type ReactNode } from "react";
 export type Me = { id: string; full_name: string; role: "owner" | "manager" | "staff"; active: boolean; job_title?: string | null };
 export type Dept = { id: number; name: string };
@@ -17,23 +18,25 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   return <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onKeyDown={e => e.key === "Escape" && onClose()}>
     <div className="max-h-[92vh] w-full max-w-2xl overflow-auto rounded-3xl bg-white p-5 shadow-2xl"><div className="mb-3 flex items-center justify-between"><h3 className="text-lg font-bold text-green-900">{title}</h3><button type="button" aria-label="Close" className={ghost} onClick={onClose}>✕</button></div>{children}</div></div>;
 }
-/** A real dropdown: opens a list on click, narrows as you type, and ends with a + to add something new. */
-export function Combo({ value, onChange, options, label, required, strict, addText = "Add new", onAdd, inputMode }: { value: string; onChange: (v: string) => void; options: string[]; label: string; required?: boolean; strict?: boolean; addText?: string; onAdd?: (typed: string) => void; inputMode?: "text" }) {
-  const [open, setOpen] = useState(false), [typed, setTyped] = useState<string | null>(null), box = useRef<HTMLInputElement>(null);
-  const text = typed ?? value, shown = options.filter(o => typed == null || o.toLowerCase().includes(typed.trim().toLowerCase()));
-  const exact = options.find(o => o.toLowerCase() === text.trim().toLowerCase());
+/** A real dropdown: opens a list on click, narrows as you type, and ends with + to add a new choice where it belongs. */
+export function Combo({ value, onChange, options, label, required, strict, kind }: { value: string; onChange: (v: string) => void; options: string[]; label: string; required?: boolean; strict?: boolean; kind?: string }) {
+  const [open, setOpen] = useState(false), [typed, setTyped] = useState<string | null>(null), box = useRef<HTMLInputElement>(null), adder = useAdder();
+  const every = [...new Set([...options, ...(adder?.more(kind) ?? [])])], canAdd = adder ? adder.can(kind, strict) : !strict;
+  const text = typed ?? value, shown = every.filter(o => typed == null || o.toLowerCase().includes(typed.trim().toLowerCase()));
+  const exact = every.find(o => o.toLowerCase() === text.trim().toLowerCase());
   const pick = (v: string) => { onChange(v); setTyped(null); setOpen(false); };
   const close = () => { setOpen(false); if (typed != null) { if (exact) onChange(exact); else if (strict) onChange(""); setTyped(null); } };
+  const add = () => { const t = exact ? "" : typed?.trim() ?? ""; setTyped(null); setOpen(false); if (adder) adder.open({ kind: kind ?? "", label, typed: t, done: onChange }); else if (t) onChange(t); };
   return <div className="relative">
-    <input ref={box} role="combobox" aria-expanded={open} aria-label={label} inputMode={inputMode} autoComplete="off" className={`${input} pr-10`} required={required} placeholder={strict ? "Choose…" : "Choose or add…"} value={text}
+    <input ref={box} role="combobox" aria-expanded={open} aria-label={label} autoComplete="off" className={`${input} pr-10`} required={required} placeholder={canAdd ? "Choose or add…" : "Choose…"} value={text}
       onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={close}
       onChange={e => { setTyped(e.target.value); setOpen(true); if (!strict) onChange(e.target.value); }}
       onKeyDown={e => { if (e.key === "Escape") { setOpen(false); e.stopPropagation(); } if (e.key === "Enter" && open && typed != null && shown[0]) { e.preventDefault(); pick(exact ?? (strict ? shown[0] : text.trim())); } }} />
     <button type="button" tabIndex={-1} aria-label={`Show ${label} choices`} className="absolute right-1 top-1/2 -translate-y-1/2 px-2 py-1 text-green-900" onMouseDown={e => { e.preventDefault(); if (open) close(); else { box.current?.focus(); setOpen(true); } }}>▾</button>
-    {open && <ul role="listbox" className="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-green-900/20 bg-white py-1 shadow-xl">
+    {open && <ul role="listbox" className="absolute z-30 mt-1 max-h-72 w-full overflow-auto rounded-xl border border-green-900/20 bg-white pt-1 shadow-xl">
       {shown.map(o => <li key={o} role="option" aria-selected={o === value} className={`cursor-pointer px-3 py-2 hover:bg-yellow-100 ${o === value ? "bg-green-50 font-semibold" : ""}`} onMouseDown={e => { e.preventDefault(); pick(o); }}>{o}</li>)}
-      {!shown.length && <li className="px-3 py-2 text-sm text-slate-500">{strict && !options.length ? "Nothing to choose from yet." : "No match."}</li>}
-      {(!strict || onAdd) && <li role="option" aria-selected={false} className="cursor-pointer border-t border-slate-100 px-3 py-2 font-medium text-green-800 hover:bg-yellow-100" onMouseDown={e => { e.preventDefault(); if (onAdd) { setOpen(false); setTyped(null); onAdd(typed ?? ""); } else if (typed?.trim() && !exact) pick(typed.trim()); else { onChange(""); setTyped(""); box.current?.focus(); } }}>＋ {typed?.trim() && !exact ? `Add “${typed.trim()}”` : addText}</li>}
+      {!shown.length && <li className="px-3 py-2 text-sm text-slate-500">{every.length ? "No match." : "Nothing here yet."}</li>}
+      {canAdd && <li role="option" aria-selected={false} className="sticky bottom-0 cursor-pointer border-t border-green-900/15 bg-green-50 px-3 py-2.5 font-semibold text-green-900 hover:bg-yellow-200" onMouseDown={e => { e.preventDefault(); box.current?.blur(); add(); }}>＋ {adder?.text(kind, label) ?? "Add new"}{typed?.trim() && !exact ? `: ${typed.trim()}` : ""}</li>}
     </ul>}
   </div>;
 }

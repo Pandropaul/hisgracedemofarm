@@ -48,7 +48,7 @@ export function Users({ me }: { me: Me }) {
       <Badge key="s" tone={p.active ? "green" : "red"}>{p.active ? "Active" : "Off"}</Badge>, p.id === me.id ? "" : <button key="a" className={ghost} onClick={() => update(p.id, { active: !p.active })}>{p.active ? "Deactivate" : "Activate"}</button>])} /></Card>
     {open && <Modal title="Add new user" onClose={() => setOpen(false)}>{note}<form onSubmit={create} className="grid gap-3 sm:grid-cols-2">
       <Field label="Full name *"><input required className={input} value={f.full_name} onChange={e => setF({ ...f, full_name: e.target.value })} /></Field>
-      <Box label="Job *"><Combo label="Job" required value={f.job_title} onChange={v => setF({ ...f, job_title: v, role: JOBS[v] ?? f.role })} options={jobs} /></Box>
+      <Box label="Job *"><Combo kind="role" label="Job" required value={f.job_title} onChange={v => setF({ ...f, job_title: v, role: JOBS[v] ?? f.role })} options={jobs} /></Box>
       <Field label="Email *"><input required type="email" className={input} value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></Field>
       <Field label="Temporary password (8+) *"><input required minLength={8} type="password" autoComplete="new-password" className={input} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} /></Field>
       <div className="sm:col-span-2"><Field label="What they can open *"><select className={input} value={f.role} onChange={e => setF({ ...f, role: e.target.value as Me["role"] })}>{Object.entries(ACCESS).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select></Field></div>

@@ -12,8 +12,8 @@ Needs Node.js 22.6 or newer. Open this folder in Visual Studio Code (or Visual S
     npm run build
 
 ## Database (Supabase SQL Editor)
-- Existing His Grace project: run only the files you have not run yet, in order (`004_app_v1.sql`, then `005_app_v2.sql`).
-- Brand new project: run 001 to 005 in order, then make yourself owner:
+- Existing His Grace project: run only the files you have not run yet, in order (`004_app_v1.sql`, then `005_app_v2.sql`, then `006_lists.sql`).
+- Brand new project: run 001 to 006 in order, then make yourself owner:
   `update profiles set role='owner', active=true where id=(select id from auth.users where email='YOU');`
 
 ## Deploy on Vercel

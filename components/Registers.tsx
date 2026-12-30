@@ -4,8 +4,9 @@ import { db, must, all } from "@/lib/supabase";
 import { age, assetValue, batches, netPay, stock, today, ugx, n, type Rec } from "@/lib/calc";
 import { EDITABLE, PAGES, lists, type Field as F } from "@/lib/forms";
 import { loadPicks, type Picks } from "@/lib/picks";
-import { Badge, Box, btn, Combo, ghost, input, Card, Field, Table, useAction, type Dept, type Me } from "./ui";
-const money = /^(Cost|Unit cost|Amount|Basic pay|Allowances|Deductions|Invoiced|Paid|Original amount|Repaid|Budget|Salvage value|Monthly salary)$/;
+import { useAdder } from "./Adder";
+import RecordFields, { fieldOptions, money } from "./RecordFields";
+import { Badge, btn, ghost, input, Card, Field, Table, useAction, type Dept, type Me } from "./ui";
 const staffForms = ["Task", "Health record", "Vaccination & deworming", "Stock in", "Stock out"];
 export default function Registers({ page, me, depts }: { page: string; me: Me; depts: Dept[] }) {
   const forms = Object.keys(PAGES[page]).filter(f => me.role !== "staff" || staffForms.includes(f));
@@ -13,14 +14,10 @@ export default function Registers({ page, me, depts }: { page: string; me: Me; d
   const { busy, run, setMsg, note } = useAction();
   const spec: F[] = PAGES[page][form], boss = me.role !== "staff";
   const load = async () => { setRecs(await all<Rec>("records")); setPicks(await loadPicks()); };
-  useEffect(() => { run(load, ""); }, []);
+  const version = useAdder()?.version;
+  useEffect(() => { run(load, ""); }, [version]);
   const reset = () => { setV({}); setExtra(["", ""]); setEdit(null); };
   const value = (f: F) => v[f.name] ?? (edit ? "" : f.type === "date" && f.required && !/Due|Expected/.test(f.name) ? today() : f.name === "Status" ? (form === "Task" ? "To do" : "Active") : "");
-  const own: Record<string, string[]> = { dept: depts.map(d => d.name), item: [...(picks.item ?? []), ...lists("items")], instock: boss ? stock(recs).filter(s => s.qty > 0).map(s => s.item) : picks.item ?? [], asset: [...(picks.asset ?? []), ...lists("assets")], ownasset: picks.asset ?? [], tagbatch: [...(picks.tag ?? []), ...(picks.batchcode ?? [])] };
-  const options = (f: F) => {
-    const key = f.options!, used = f.strict ? [] : recs.filter(r => r.form === form).map(r => String(r.data[f.name] ?? "").trim());
-    return [...new Set([...(own[key] ?? picks[key] ?? []), ...(own[key] ? [] : lists(key)), ...used])].filter(Boolean);
-  };
   const change = (name: string, x: string) => {
     const next = { ...v, [name]: x };
     if (form === "Salaries & wages" && name === "Employee name") { const e = recs.find(r => r.form === "Staff register" && r.data["Full name"] === x)?.data; if (e) { if (e["Monthly salary"]) next["Basic pay"] = String(e["Monthly salary"]); if (e.Department) next.Department = String(e.Department); } }
@@ -53,9 +50,7 @@ export default function Registers({ page, me, depts }: { page: string; me: Me; d
     {page === "Stock & transfers" && boss && <Card title="Stock on hand"><Table head={["Item", "Quantity", "Unit", "Value at average cost"]} rows={stock(recs).map(s => [s.item, s.qty, s.unit, ugx(s.value)])} /></Card>}
     {canAdd && <Card title={edit ? `Edit: ${form}` : form}>
       <form onSubmit={save} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {spec.map(f => { const label = f.name + (money.test(f.name) ? " (UGX)" : "") + (f.required ? " *" : ""), key = form + f.name;
-          return f.options ? <Box key={key} label={label}><Combo label={f.name} strict={f.strict} required={f.required} value={value(f)} onChange={x => change(f.name, x)} options={options(f)} /></Box>
-            : <Field key={key} label={label}><input className={input} required={f.required} type={f.name === "Month" ? "month" : f.type} min={f.type === "number" ? 0 : undefined} step={f.type === "number" ? "any" : undefined} value={value(f)} onChange={e => change(f.name, e.target.value)} /></Field>; })}
+        <RecordFields form={form} spec={spec} value={value} change={change} options={f => fieldOptions(f, form, depts, picks, recs, boss)} />
         <Field label="Extra field name (optional)"><input className={input} value={extra[0]} onChange={e => setExtra([e.target.value, extra[1]])} /></Field>
         <Field label="Extra value"><input className={input} value={extra[1]} onChange={e => setExtra([extra[0], e.target.value])} /></Field>
         <div className="flex items-end gap-2"><button className={btn} disabled={busy}>{edit ? "Save changes" : "Save record"}</button>{edit && <button type="button" className={ghost} onClick={reset}>Cancel</button>}</div>

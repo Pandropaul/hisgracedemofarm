@@ -4,6 +4,7 @@ import { db, must } from "@/lib/supabase";
 import { PAGES } from "@/lib/forms";
 import Auth from "@/components/Auth";
 import Dashboard from "@/components/Dashboard";
+import Adder from "@/components/Adder";
 import Bell from "@/components/Bell";
 import Documents from "@/components/Documents";
 import Entries, { type Sale } from "@/components/Entries";
@@ -47,7 +48,7 @@ export default function Page() {
   const signOut = async () => { if (navigator.onLine) await must(db.rpc("log_access", { event: "SIGN OUT" })).catch(() => {}); await db.auth.signOut(); localStorage.removeItem("me"); setMe(undefined); setTab("Dashboard"); setState("out"); };
   const go = (t: string) => { setTab(t); setSale(null); scrollTo(0, 0); };
   const bg = settings.background || "/farm-bg.svg";
-  return (<div className="min-h-screen md:flex">
+  return (<Adder me={me} depts={depts} products={products} reload={reload}><div className="min-h-screen md:flex">
     <nav className="flex gap-1 overflow-x-auto bg-green-950 p-3 text-white md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:flex-col md:overflow-y-auto print:hidden">
       <img src={settings.logo || "/icon-192.png"} alt="" className="mx-auto mb-2 hidden h-20 rounded-2xl bg-white p-1 md:block" />
       {tabs.map(t => <button key={t} onClick={() => go(t)} aria-current={t === view} className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-2 text-left ${t === view ? "bg-yellow-300 font-semibold text-slate-900" : "hover:bg-white/10"}`}>{ICONS[t]} {t}</button>)}
@@ -72,5 +73,5 @@ export default function Page() {
         {view === "Users" && <Users me={me} />}{view === "Audit" && <Audit />}{view === "Password" && <Password />}
       </div>
     </main>
-  </div>);
+  </div></Adder>);
 }

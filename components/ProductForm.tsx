@@ -17,9 +17,9 @@ export default function ProductForm({ depts, products, start, onSaved }: { depts
     await must(start.id ? db.from("products").update(row).eq("id", start.id) : db.from("products").insert(row)); await onSaved(name); }); };
   return <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">{note && <div className="sm:col-span-2">{note}</div>}
     <Field label="Product name *"><input required className={input} value={f.name} onChange={e => set("name")(e.target.value)} /></Field>
-    <Box label="Category"><Combo label="Category" value={f.category} onChange={set("category")} options={uniq("category", CATS)} /></Box>
-    <Box label="Unit *"><Combo label="Unit" required value={f.unit} onChange={set("unit")} options={uniq("unit", lists("unit"))} /></Box>
-    <Box label="Department *"><Combo label="Product department" required strict value={f.dept} onChange={set("dept")} options={depts.map(d => d.name)} /></Box>
+    <Box label="Category"><Combo kind="prodcat" label="Category" value={f.category} onChange={set("category")} options={uniq("category", CATS)} /></Box>
+    <Box label="Unit *"><Combo kind="unit" label="Unit" required value={f.unit} onChange={set("unit")} options={uniq("unit", lists("unit"))} /></Box>
+    <Box label="Department *"><Combo kind="dept" label="Product department" required strict value={f.dept} onChange={set("dept")} options={depts.map(d => d.name)} /></Box>
     <Field label="Selling price (UGX) *"><input required type="number" min="1" className={input} value={f.unit_price} onChange={e => set("unit_price")(e.target.value)} /></Field>
     <Field label="Cost price (UGX)"><input type="number" min="0" className={input} value={f.cost_price} onChange={e => set("cost_price")(e.target.value)} /></Field>
     <Field label="Product code"><input className={input} value={f.code} onChange={e => set("code")(e.target.value)} /></Field>
