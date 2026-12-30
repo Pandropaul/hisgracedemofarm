@@ -11,7 +11,7 @@ export async function must<R extends { data: unknown; error: { message: string }
 export async function all<T>(table: string, cols = "*", liveOnly = true): Promise<T[]> {
   const out: T[] = [];
   for (let i = 0; ; i += 1000) {
-    let q = db.from(table).select(cols);
+    let q = db.from(table).select(cols) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
     if (liveOnly) q = q.is("deleted_at", null);
     const rows = (await must(q.order("id").range(i, i + 999))) as T[];
     out.push(...rows);

@@ -1,10 +1,16 @@
-export type Tx = { id: string; kind: "income" | "expense"; amount: number; entry_date: string; department_id: number | null; product_id: number | null; quantity: number | null; unit_price: number | null; category: string | null; payment_method: string | null; description: string | null; created_by: string; source_record: string | null };
-export type Rec = { id: string; form: string; data: Record<string, string | number> };
+export type Tx = { id: string; kind: "income" | "expense"; amount: number; entry_date: string; department_id: number | null; product_id: number | null; quantity: number | null; unit_price: number | null; category: string | null; payment_method: string | null; description: string | null; created_by: string; source_record: string | null; status?: "approved" | "pending" | "rejected" };
+export type Rec = { id: string; form: string; data: Record<string, string | number>; created_at?: string };
 export const n = (v: unknown) => Number(v) || 0;
 export const ugx = (v: number) => "UGX " + Math.round(v).toLocaleString("en-US");
 export const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Kampala" });
 export const of = (recs: Rec[], form: string) => recs.filter(r => r.form === form).map(r => r.data);
-export function totals(tx: Tx[]) {
+/** money that moves cash but is not income or a running cost */
+export const FINANCING = ["Capital introduced", "Loan received", "Loan repayment", "Owner drawings"];
+export const INVESTING = ["Asset purchase", "Asset sale"];
+export const counted = (t: Tx) => (t.status ?? "approved") === "approved";
+export const trading = (t: Tx) => counted(t) && ![...FINANCING, ...INVESTING].includes(t.category ?? "");
+export function totals(all: Tx[]) {
+  const tx = all.filter(trading);
   const sum = (f: (t: Tx) => boolean) => tx.filter(f).reduce((a, t) => a + n(t.amount), 0);
   const income = sum(t => t.kind === "income"), expense = sum(t => t.kind === "expense");
   return { income, expense, profit: income - expense, sales: sum(t => t.kind === "income" && (t.product_id != null || t.category === "Sales")) };
@@ -70,3 +76,22 @@ export function assetValue(d: Rec["data"], on = today()) {
 export const netPay = (d: Rec["data"]) => n(d["Basic pay"]) + n(d.Allowances) - n(d.Deductions);
 export const owed = (recs: Rec[]) => of(recs, "Customers & debts").reduce((a, d) => a + n(d.Invoiced) - n(d.Paid), 0);
 export const liabilities = (recs: Rec[]) => of(recs, "Liability").reduce((a, d) => a + n(d["Original amount"]) - n(d.Repaid), 0);
+export const cash = (tx: Tx[]) => tx.filter(t => counted(t) && !/^credit/i.test(t.payment_method ?? "")).reduce((a, t) => a + (t.kind === "income" ? 1 : -1) * n(t.amount), 0);
+export function cashFlow(tx: Tx[], p: { from: string; to: string }) {
+  const real = tx.filter(t => counted(t) && !/^credit/i.test(t.payment_method ?? ""));
+  const now = real.filter(t => inPeriod(t.entry_date, p)), group = (f: (t: Tx) => boolean) => {
+    const m: Record<string, number> = {};
+    for (const t of now.filter(f)) { const k = t.category || (t.kind === "income" ? "Other income" : "Other costs"); m[k] = (m[k] ?? 0) + (t.kind === "income" ? 1 : -1) * n(t.amount); }
+    return { lines: Object.entries(m).sort((a, b) => b[1] - a[1]), total: Object.values(m).reduce((a, b) => a + b, 0) };
+  };
+  const cat = (t: Tx) => t.category ?? "";
+  const operating = group(trading), investing = group(t => INVESTING.includes(cat(t))), financing = group(t => FINANCING.includes(cat(t)));
+  const opening = cash(tx.filter(t => t.entry_date < p.from));
+  return { opening, operating, investing, financing, closing: opening + operating.total + investing.total + financing.total };
+}
+export function age(birth: unknown, on = today()) {
+  if (!birth) return "";
+  const b = String(birth), y = +on.slice(0, 4) - +b.slice(0, 4);
+  return on.slice(5) < b.slice(5) ? y - 1 : y;
+}
+export const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);

@@ -1,20 +1,66 @@
 "use client";
-import { useState, type ReactNode } from "react";
-export type Me = { id: string; full_name: string; role: "owner" | "manager" | "staff"; active: boolean };
+import { isValidElement, useMemo, useRef, useState, type ReactNode } from "react";
+export type Me = { id: string; full_name: string; role: "owner" | "manager" | "staff"; active: boolean; job_title?: string | null };
 export type Dept = { id: number; name: string };
-export type Product = { id: number; name: string; unit: string; unit_price: number; department_id: number };
+export type Product = { id: number; name: string; unit: string; unit_price: number; department_id: number; category?: string | null; cost_price?: number | null; code?: string | null; description?: string | null; active?: boolean };
+export type Settings = { name?: string; address?: string; phone?: string; email?: string; tin?: string; footer?: string; logo?: string; background?: string };
 export const input = "w-full rounded-xl border border-green-900/20 bg-white px-3 py-2.5 outline-none focus:ring-4 focus:ring-yellow-300/60 read-only:bg-slate-100";
 export const btn = "rounded-full bg-green-900 px-4 py-2 font-medium text-white transition hover:brightness-110 active:scale-95 disabled:opacity-50";
 export const ghost = "rounded-full border border-green-900/20 bg-white px-3 py-1.5 text-sm text-green-900 hover:bg-yellow-100";
-export const Card = ({ children, title }: { children: ReactNode; title?: string }) => (
-  <section className="mb-4 rounded-2xl border border-green-900/10 bg-white p-4 shadow-sm">{title && <h3 className="mb-3 text-lg font-semibold text-green-900">{title}</h3>}{children}</section>);
-export const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="block text-sm text-slate-600">{label}<div className="mt-1 text-base text-slate-900">{children}</div></label>;
-export const Table = ({ head, rows, empty = "Nothing recorded yet." }: { head: string[]; rows: ReactNode[][]; empty?: string }) => (
-  <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="bg-yellow-100">{head.map((h, i) => <th key={i} className="whitespace-nowrap p-2">{h}</th>)}</tr></thead>
-    <tbody>{rows.map((r, i) => <tr key={i} className="border-b border-slate-100">{r.map((c, j) => <td key={j} className="p-2 align-top">{c}</td>)}</tr>)}</tbody></table>
-    {!rows.length && <p className="p-3 text-sm text-slate-500">{empty}</p>}</div>);
+export const Card = ({ children, title, action }: { children: ReactNode; title?: string; action?: ReactNode }) => (
+  <section className="mb-4 rounded-2xl border border-green-900/10 bg-white p-4 shadow-sm">{(title || action) && <div className="mb-3 flex items-center justify-between gap-2"><h3 className="text-lg font-semibold text-green-900">{title}</h3>{action}</div>}{children}</section>);
+export const Field = ({ label, children }: { label: string; children: ReactNode }) => <div className="block text-sm text-slate-600"><label>{label}<div className="mt-1 text-base text-slate-900">{children}</div></label></div>;
 export const Stat = ({ label, value, tone = "" }: { label: string; value: ReactNode; tone?: "green" | "yellow" | "" }) => (
   <div className={`rounded-2xl p-4 shadow-sm ${tone === "green" ? "bg-green-900 text-white" : tone === "yellow" ? "bg-yellow-300" : "border border-green-900/10 bg-white"}`}><div className="text-sm opacity-80">{label}</div><div className="text-xl font-bold tabular-nums">{value}</div></div>);
+export const Badge = ({ children, tone }: { children: ReactNode; tone: "red" | "amber" | "green" | "blue" }) => <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${{ red: "bg-red-100 text-red-800", amber: "bg-amber-100 text-amber-900", green: "bg-green-100 text-green-900", blue: "bg-blue-100 text-blue-900" }[tone]}`}>{children}</span>;
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onKeyDown={e => e.key === "Escape" && onClose()}>
+    <div className="max-h-[92vh] w-full max-w-2xl overflow-auto rounded-3xl bg-white p-5 shadow-2xl"><div className="mb-3 flex items-center justify-between"><h3 className="text-lg font-bold text-green-900">{title}</h3><button type="button" aria-label="Close" className={ghost} onClick={onClose}>✕</button></div>{children}</div></div>;
+}
+/** A real dropdown: opens a list on click, narrows as you type, and ends with a + to add something new. */
+export function Combo({ value, onChange, options, label, required, strict, addText = "Add new", onAdd, inputMode }: { value: string; onChange: (v: string) => void; options: string[]; label: string; required?: boolean; strict?: boolean; addText?: string; onAdd?: (typed: string) => void; inputMode?: "text" }) {
+  const [open, setOpen] = useState(false), [typed, setTyped] = useState<string | null>(null), box = useRef<HTMLInputElement>(null);
+  const text = typed ?? value, shown = options.filter(o => typed == null || o.toLowerCase().includes(typed.trim().toLowerCase()));
+  const exact = options.find(o => o.toLowerCase() === text.trim().toLowerCase());
+  const pick = (v: string) => { onChange(v); setTyped(null); setOpen(false); };
+  const close = () => { setOpen(false); if (typed != null) { if (exact) onChange(exact); else if (strict) onChange(""); setTyped(null); } };
+  return <div className="relative">
+    <input ref={box} role="combobox" aria-expanded={open} aria-label={label} inputMode={inputMode} autoComplete="off" className={`${input} pr-10`} required={required} placeholder={strict ? "Choose…" : "Choose or add…"} value={text}
+      onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={close}
+      onChange={e => { setTyped(e.target.value); setOpen(true); if (!strict) onChange(e.target.value); }}
+      onKeyDown={e => { if (e.key === "Escape") { setOpen(false); e.stopPropagation(); } if (e.key === "Enter" && open && typed != null && shown[0]) { e.preventDefault(); pick(exact ?? (strict ? shown[0] : text.trim())); } }} />
+    <button type="button" tabIndex={-1} aria-label={`Show ${label} choices`} className="absolute right-1 top-1/2 -translate-y-1/2 px-2 py-1 text-green-900" onMouseDown={e => { e.preventDefault(); if (open) close(); else { box.current?.focus(); setOpen(true); } }}>▾</button>
+    {open && <ul role="listbox" className="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-green-900/20 bg-white py-1 shadow-xl">
+      {shown.map(o => <li key={o} role="option" aria-selected={o === value} className={`cursor-pointer px-3 py-2 hover:bg-yellow-100 ${o === value ? "bg-green-50 font-semibold" : ""}`} onMouseDown={e => { e.preventDefault(); pick(o); }}>{o}</li>)}
+      {!shown.length && <li className="px-3 py-2 text-sm text-slate-500">{strict && !options.length ? "Nothing to choose from yet." : "No match."}</li>}
+      {(!strict || onAdd) && <li role="option" aria-selected={false} className="cursor-pointer border-t border-slate-100 px-3 py-2 font-medium text-green-800 hover:bg-yellow-100" onMouseDown={e => { e.preventDefault(); if (onAdd) { setOpen(false); setTyped(null); onAdd(typed ?? ""); } else if (typed?.trim() && !exact) pick(typed.trim()); else { onChange(""); setTyped(""); box.current?.focus(); } }}>＋ {typed?.trim() && !exact ? `Add “${typed.trim()}”` : addText}</li>}
+    </ul>}
+  </div>;
+}
+export const textOf = (x: ReactNode): string => x == null || typeof x === "boolean" ? "" : Array.isArray(x) ? x.map(textOf).join(" ") : isValidElement(x) ? textOf((x.props as { children?: ReactNode }).children) : String(x);
+const sortKey = (s: string) => { const v = s.replace(/^UGX\s*/, "").replace(/,/g, ""); return v !== "" && !isNaN(+v.replace("%", "")) ? +v.replace("%", "") : s.toLowerCase(); };
+/** Every list in the app: search box, filter by any column, click a heading to sort, pages of 25. */
+export function Table({ head, rows, empty = "Nothing recorded yet.", tools = true, full = false }: { head: string[]; rows: ReactNode[][]; empty?: string; tools?: boolean; full?: boolean }) {
+  const [find, setFind] = useState(""), [col, setCol] = useState(-1), [val, setVal] = useState(""), [sort, setSort] = useState<[number, 1 | -1] | null>(null), [page, setPage] = useState(0);
+  const text = useMemo(() => rows.map(r => r.map(textOf)), [rows]);
+  const usable = head.map((h, i) => ({ h, i })).filter(x => x.h && x.h !== "Actions");
+  const order = rows.map((_, i) => i).filter(i => text[i].join(" ").toLowerCase().includes(find.trim().toLowerCase()) && (col < 0 || !val || text[i][col] === val));
+  if (sort) order.sort((a, b) => { const x = sortKey(text[a][sort[0]] ?? ""), y = sortKey(text[b][sort[0]] ?? ""); return (typeof x === typeof y ? (x < y ? -1 : x > y ? 1 : 0) : typeof x === "number" ? -1 : 1) * sort[1]; });
+  const size = full ? 100000 : 25, pages = Math.max(1, Math.ceil(order.length / size)), at = Math.min(page, pages - 1), show = tools ? order.slice(at * size, at * size + size) : order;
+  const bar = tools && rows.length > 0;
+  return <div>
+    {bar && <div className="mb-3 flex flex-wrap gap-2 print:hidden">
+      <input type="search" aria-label="Search this list" placeholder="🔍 Search this list…" className={`${input} !w-56`} value={find} onChange={e => { setFind(e.target.value); setPage(0); }} />
+      <select aria-label="Filter by column" className={`${input} !w-44`} value={col} onChange={e => { setCol(+e.target.value); setVal(""); setPage(0); }}><option value={-1}>Filter by…</option>{usable.map(x => <option key={x.i} value={x.i}>{x.h}</option>)}</select>
+      {col >= 0 && <select aria-label="Filter value" className={`${input} !w-48`} value={val} onChange={e => { setVal(e.target.value); setPage(0); }}><option value="">All</option>{[...new Set(text.map(t => t[col]))].filter(Boolean).sort().map(v => <option key={v}>{v}</option>)}</select>}
+      {(find || val || sort) && <button className={ghost} onClick={() => { setFind(""); setCol(-1); setVal(""); setSort(null); }}>Clear</button>}
+    </div>}
+    <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="bg-yellow-100">{head.map((h, i) => <th key={i} className="whitespace-nowrap p-2" aria-sort={sort?.[0] === i ? (sort[1] === 1 ? "ascending" : "descending") : undefined}>{bar && h && h !== "Actions" ? <button className="font-semibold" onClick={() => setSort(sort?.[0] === i ? [i, sort[1] === 1 ? -1 : 1] : [i, 1])}>{h} <span className="text-slate-500 print:hidden">{sort?.[0] === i ? (sort[1] === 1 ? "▲" : "▼") : "↕"}</span></button> : h}</th>)}</tr></thead>
+      <tbody>{show.map(i => <tr key={i} className="border-b border-slate-100">{rows[i].map((c, j) => <td key={j} className={`p-2 align-top ${/^(UGX |\d{4}-\d\d-\d\d$)/.test(text[i][j]) ? "whitespace-nowrap" : ""}`}>{c}</td>)}</tr>)}</tbody></table></div>
+    {!order.length && <p className="p-3 text-sm text-slate-500">{rows.length ? "Nothing matches your search." : empty}</p>}
+    {bar && pages > 1 && <div className="mt-3 flex items-center gap-2 text-sm print:hidden"><button className={ghost} disabled={at === 0} onClick={() => setPage(at - 1)}>Previous</button>Page {at + 1} of {pages} ({order.length})<button className={ghost} disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Next</button></div>}
+  </div>;
+}
 /** runs an action once, shows success or the database's error message */
 export function useAction() {
   const [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
@@ -24,3 +70,5 @@ export function useAction() {
   };
   return { msg, setMsg, busy, run, note: msg ? <p role="status" className="mb-3 rounded-xl bg-yellow-100 px-3 py-2 text-sm">{msg}</p> : null };
 }
+/** like Field, for controls that hold their own label (dropdowns) */
+export const Box = ({ label, children }: { label: string; children: ReactNode }) => <div className="block text-sm text-slate-600">{label}<div className="mt-1 text-base text-slate-900">{children}</div></div>;

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { totals, period, departments, stock, batches, assetValue, netPay, owed, animals, type Tx, type Rec } from "../lib/calc.ts";
+import { totals, period, departments, stock, batches, assetValue, netPay, owed, animals, cashFlow, age, type Tx, type Rec } from "../lib/calc.ts";
+import { farmTips, season } from "../lib/advice.ts";
 const tx = (kind: "income" | "expense", amount: number, department_id = 1) => ({ kind, amount, department_id, product_id: null, category: kind === "income" ? "Sales" : null }) as Tx;
 const r = (form: string, data: Rec["data"]) => ({ id: "x", form, data }) as Rec;
 test("totals", () => assert.deepEqual(totals([tx("income", 50000), tx("expense", 20000)]), { income: 50000, expense: 20000, profit: 30000, sales: 50000 }));
@@ -18,4 +19,19 @@ test("depreciation, pay, debts", () => {
   assert.equal(assetValue({ Cost: 1000, "Salvage value": 200, "Useful life (years)": 4, "Purchase date": "2020-01-01" }, "2026-01-01"), 200);
   assert.equal(netPay({ "Basic pay": 500000, Allowances: 50000, Deductions: 30000 }), 520000);
   assert.equal(owed([r("Customers & debts", { Invoiced: 160000, Paid: 100000 })]), 60000);
+});
+
+test("pending expenses and loans stay out of profit; cash flow balances", () => {
+  const e = (kind: "income" | "expense", amount: number, entry_date: string, more: Partial<Tx> = {}) => ({ kind, amount, entry_date, ...more }) as Tx;
+  const list = [e("income", 1000, "2026-11-10"), e("income", 500, "2026-12-01"), e("expense", 200, "2026-12-02"), e("expense", 900, "2026-12-03", { status: "pending" }), e("income", 3000, "2026-12-04", { category: "Loan received" }), e("income", 700, "2026-12-05", { payment_method: "Credit" })];
+  assert.equal(totals(list).profit, 1000 + 500 - 200 + 700);
+  const c = cashFlow(list, { from: "2026-12-01", to: "2026-12-31" });
+  assert.equal(c.opening, 1000); assert.equal(c.operating.total, 300); assert.equal(c.financing.total, 3000); assert.equal(c.closing, 4300);
+});
+test("age", () => { assert.equal(age("2000-12-31", "2026-12-30"), 25); assert.equal(age("2000-12-30", "2026-12-30"), 26); });
+test("suggestions come from records", () => {
+  const recs = [r("Broiler batch", { "Batch code": "B1", "Chicks placed": 100, "Date placed": "2026-11-15" }), r("Stock in", { Item: "Mash", Quantity: 10, "Reorder level": 12 }), r("Customers & debts", { "Buyer name": "Ann", Invoiced: 10, Paid: 0, "Due date": "2026-12-01" })];
+  const t = farmTips(recs, "2026-12-30").map(x => x.title);
+  assert.ok(t.includes("Sell batch B1")); assert.ok(t.includes("Restock Mash")); assert.ok(t.includes("Follow up Ann"));
+  assert.deepEqual(season(12).map(x => x.month), ["December", "January", "February"]);
 });

@@ -1,47 +1,58 @@
 "use client";
 import { useEffect, useState } from "react";
 import { db, must } from "@/lib/supabase";
-import { ugx } from "@/lib/calc";
-import { btn, ghost, input, Card, Field, Table, useAction, type Dept, type Me, type Product } from "./ui";
-export function Approvals() {
+import { ugx, type Tx } from "@/lib/calc";
+import ProductForm from "./ProductForm";
+import { Badge, Box, btn, Combo, ghost, input, Card, Field, Modal, Table, useAction, type Dept, type Me, type Product } from "./ui";
+export function Approvals({ depts }: { depts: Dept[] }) {
   type Req = { id: number; reason: string; transactions: { entry_date: string; amount: number; description: string | null } };
-  const [list, setList] = useState<Req[]>([]); const { run, note } = useAction();
-  const load = async () => setList((await must(db.from("delete_requests").select("*,transactions(entry_date,amount,description)").eq("status", "pending"))) as Req[]);
+  type Exp = Tx & { documents: { storage_path: string }[] };
+  const [list, setList] = useState<Req[]>([]), [exp, setExp] = useState<Exp[]>([]), [who, setWho] = useState<Record<string, string>>({}); const { busy, run, note } = useAction();
+  const load = async () => {
+    setExp((await must(db.from("transactions").select("*,documents(storage_path)").eq("status", "pending").is("deleted_at", null).order("entry_date"))) as Exp[]);
+    setList((await must(db.from("delete_requests").select("*,transactions(entry_date,amount,description)").eq("status", "pending"))) as Req[]);
+    setWho(Object.fromEntries(((await must(db.from("profiles").select("id,full_name"))) as { id: string; full_name: string }[]).map(p => [p.id, p.full_name])));
+  };
   useEffect(() => { run(load, ""); }, []);
-  const decide = (id: number, approve: boolean) => run(async () => { await must(db.rpc("decide_delete", { request: id, approve })); await load(); }, approve ? "Approved." : "Rejected.");
-  return <>{note}<Card title="Delete requests"><Table empty="No requests waiting." head={["Entry", "Reason", "Decision"]} rows={list.map(r => [`${r.transactions.entry_date} ${ugx(Number(r.transactions.amount))} ${r.transactions.description ?? ""}`, r.reason,
-    <div key="d" className="flex gap-1"><button className={ghost} onClick={() => decide(r.id, true)}>Approve</button><button className={ghost} onClick={() => decide(r.id, false)}>Reject</button></div>])} /></Card></>;
+  const decide = (id: number, approve: boolean) => run(async () => { await must(db.rpc("decide_delete", { request: id, approve })); await load(); }, approve ? "Deleted." : "Kept.");
+  const expense = (x: Exp, approve: boolean) => { if (!approve && x.source_record && !confirm("This came from payroll or a broiler batch. Rejecting it also removes that record. Continue?")) return; run(async () => { await must(db.rpc("decide_expense", { entry: x.id, approve })); await load(); }, approve ? "Expense approved." : "Expense rejected."); };
+  const open = (path: string) => { const w = window.open("", "_blank"); run(async () => { const d = await must(db.storage.from("documents").createSignedUrl(path, 60)); if (w && d) w.location.href = d.signedUrl; }, ""); };
+  return <>{note}<Card title={`Expenses waiting (${exp.length})`}><Table empty="No expenses are waiting." head={["Date", "Entered by", "Item", "Category", "Department", "Amount", "Actions"]} rows={exp.map(x => [x.entry_date, who[x.created_by], x.description, x.category, depts.find(d => d.id === x.department_id)?.name, ugx(Number(x.amount)),
+    <div key="d" className="flex flex-wrap gap-1"><button className={btn} disabled={busy} onClick={() => expense(x, true)}>Approve</button><button className={ghost} disabled={busy} onClick={() => expense(x, false)}>Reject</button>{x.documents.map((d, i) => <button key={i} className={ghost} onClick={() => open(d.storage_path)}>File {i + 1}</button>)}</div>])} /></Card>
+    <Card title={`Delete requests (${list.length})`}><Table empty="No requests waiting." head={["Entry", "Reason", "Actions"]} rows={list.map(r => [`${r.transactions.entry_date} ${ugx(Number(r.transactions.amount))} ${r.transactions.description ?? ""}`, r.reason,
+    <div key="d" className="flex gap-1"><button className={btn} disabled={busy} onClick={() => decide(r.id, true)}>Approve</button><button className={ghost} disabled={busy} onClick={() => decide(r.id, false)}>Reject</button></div>])} /></Card></>;
 }
 export function Prices({ depts, products, reload }: { depts: Dept[]; products: Product[]; reload: () => Promise<void> }) {
-  const [f, setF] = useState({ name: "", unit: "", unit_price: "", department_id: "" }); const { busy, run, note } = useAction();
-  const save = (e: React.FormEvent) => { e.preventDefault(); run(async () => { await must(db.from("products").upsert({ ...f, name: f.name.trim(), unit_price: Number(f.unit_price), department_id: Number(f.department_id) }, { onConflict: "name" })); setF({ name: "", unit: "", unit_price: "", department_id: "" }); await reload(); }); };
-  return <>{note}<Card title="Add or update a price"><form onSubmit={save} className="grid gap-3 sm:grid-cols-4">
-    <Field label="Product"><input required className={input} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
-    <Field label="Unit"><input required className={input} value={f.unit} onChange={e => setF({ ...f, unit: e.target.value })} /></Field>
-    <Field label="Price (UGX)"><input required type="number" min="0" className={input} value={f.unit_price} onChange={e => setF({ ...f, unit_price: e.target.value })} /></Field>
-    <Field label="Department"><select required className={input} value={f.department_id} onChange={e => setF({ ...f, department_id: e.target.value })}><option value="">Choose…</option>{depts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
-    <button className={btn} disabled={busy}>Save price</button></form></Card>
-    <Card title="Price list"><Table head={["Product", "Unit", "Price", ""]} rows={products.map(p => [p.name, p.unit, ugx(Number(p.unit_price)), <button key="e" className={ghost} onClick={() => setF({ name: p.name, unit: p.unit, unit_price: String(p.unit_price), department_id: String(p.department_id) })}>Edit</button>])} /></Card></>;
+  const [edit, setEdit] = useState<Partial<Product> | null>(null), [saved, setSaved] = useState("");
+  return <>{saved && <p role="status" className="mb-3 rounded-xl bg-yellow-100 px-3 py-2 text-sm">{saved}</p>}
+    <Card title="Products and prices" action={<button className={btn} onClick={() => setEdit({})}>＋ Add product</button>}><Table head={["Product", "Category", "Department", "Unit", "Selling price", "Cost price", "Margin", "Code", "Status", "Actions"]} rows={products.map(p => { const s = Number(p.unit_price), c = Number(p.cost_price ?? 0);
+      return [p.name, p.category, depts.find(d => d.id === p.department_id)?.name, p.unit, s ? ugx(s) : <Badge key="n" tone="red">Price not set</Badge>, c ? ugx(c) : "", s && c ? ugx(s - c) : "", p.code, p.active === false ? "Off sale" : "On sale", <button key="e" className={ghost} onClick={() => setEdit(p)}>{s ? "Edit" : "Set price"}</button>]; })} /></Card>
+    {edit && <Modal title={edit.id ? "Edit product" : "Add a product"} onClose={() => setEdit(null)}><ProductForm depts={depts} products={products} start={edit} onSaved={async name => { await reload(); setEdit(null); setSaved(`${name} saved.`); }} /></Modal>}</>;
 }
+const JOBS: Record<string, Me["role"]> = { "Farm owner": "owner", "Farm manager": "manager", Accountant: "manager", Supervisor: "manager", Cashier: "staff", Storekeeper: "staff", "Veterinary officer": "staff", Agronomist: "staff", "Field worker": "staff", "Poultry attendant": "staff", Herdsman: "staff", Driver: "staff", Intern: "staff" };
+const ACCESS = { staff: "Staff: entries, tasks, animal health, stock, documents", manager: "Manager: everything except reports and settings", owner: "Owner: everything" };
 export function Users({ me }: { me: Me }) {
-  const [list, setList] = useState<Me[]>([]), [f, setF] = useState({ full_name: "", email: "", password: "", role: "staff" }); const { busy, run, note } = useAction();
+  const empty = { full_name: "", email: "", password: "", role: "staff" as Me["role"], job_title: "" };
+  const [list, setList] = useState<Me[]>([]), [f, setF] = useState(empty), [open, setOpen] = useState(false); const { busy, run, note } = useAction();
   const load = async () => setList((await must(db.from("profiles").select("*").order("full_name"))) as Me[]);
   useEffect(() => { run(load, ""); }, []);
   const create = (e: React.FormEvent) => { e.preventDefault(); run(async () => {
     const { data } = await db.auth.getSession();
     const res = await fetch("/api/users", { method: "POST", headers: { Authorization: `Bearer ${data.session?.access_token}`, "Content-Type": "application/json" }, body: JSON.stringify(f) });
     if (!res.ok) throw new Error((await res.json()).error);
-    setF({ full_name: "", email: "", password: "", role: "staff" }); await load(); }, "Login created."); };
+    setF(empty); setOpen(false); await load(); }, "User added. They can sign in now."); };
   const update = (id: string, patch: Partial<Me>) => run(async () => { await must(db.from("profiles").update(patch).eq("id", id)); await load(); });
-  return <>{note}<Card title="Create a login"><form onSubmit={create} className="grid gap-3 sm:grid-cols-4">
-    <Field label="Full name"><input required className={input} value={f.full_name} onChange={e => setF({ ...f, full_name: e.target.value })} /></Field>
-    <Field label="Email"><input required type="email" className={input} value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></Field>
-    <Field label="Temporary password"><input required minLength={8} type="password" autoComplete="new-password" className={input} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} /></Field>
-    <Field label="Role"><select className={input} value={f.role} onChange={e => setF({ ...f, role: e.target.value })}><option value="staff">staff</option><option value="manager">manager</option><option value="owner">owner</option></select></Field>
-    <button className={btn} disabled={busy}>Create login</button></form></Card>
-    <Card title="People"><Table head={["Name", "Role", "Access"]} rows={list.map(p => [p.full_name,
-      <select key="r" className={input} disabled={p.id === me.id} value={p.role} onChange={e => update(p.id, { role: e.target.value as Me["role"] })}><option>staff</option><option>manager</option><option>owner</option></select>,
-      <button key="a" className={ghost} disabled={p.id === me.id} onClick={() => update(p.id, { active: !p.active })}>{p.active ? "Deactivate" : "Activate"}</button>])} /></Card></>;
+  const jobs = [...new Set([...Object.keys(JOBS), ...list.map(p => p.job_title ?? "").filter(Boolean)])];
+  return <>{!open && note}<Card title={`Users (${list.length})`} action={<button className={btn} onClick={() => setOpen(true)}>＋ Add new user</button>}><Table head={["Name", "Job", "Access", "Status", "Actions"]} rows={list.map(p => [p.full_name, p.job_title,
+      p.id === me.id ? "Owner (you)" : <select key="r" aria-label={`Access for ${p.full_name}`} className={`${input} !w-36`} value={p.role} onChange={e => update(p.id, { role: e.target.value as Me["role"] })}><option value="staff">Staff</option><option value="manager">Manager</option><option value="owner">Owner</option></select>,
+      <Badge key="s" tone={p.active ? "green" : "red"}>{p.active ? "Active" : "Off"}</Badge>, p.id === me.id ? "" : <button key="a" className={ghost} onClick={() => update(p.id, { active: !p.active })}>{p.active ? "Deactivate" : "Activate"}</button>])} /></Card>
+    {open && <Modal title="Add new user" onClose={() => setOpen(false)}>{note}<form onSubmit={create} className="grid gap-3 sm:grid-cols-2">
+      <Field label="Full name *"><input required className={input} value={f.full_name} onChange={e => setF({ ...f, full_name: e.target.value })} /></Field>
+      <Box label="Job *"><Combo label="Job" required value={f.job_title} onChange={v => setF({ ...f, job_title: v, role: JOBS[v] ?? f.role })} options={jobs} /></Box>
+      <Field label="Email *"><input required type="email" className={input} value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></Field>
+      <Field label="Temporary password (8+) *"><input required minLength={8} type="password" autoComplete="new-password" className={input} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} /></Field>
+      <div className="sm:col-span-2"><Field label="What they can open *"><select className={input} value={f.role} onChange={e => setF({ ...f, role: e.target.value as Me["role"] })}>{Object.entries(ACCESS).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select></Field></div>
+      <button className={btn} disabled={busy}>Add user</button></form></Modal>}</>;
 }
 export function Audit() {
   type Log = { id: number; at: string; user_id: string | null; action: string; table_name: string | null; old_data: unknown; new_data: unknown };

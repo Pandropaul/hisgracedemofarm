@@ -1,1 +1,9 @@
 @import "tailwindcss";
+@media print {
+  body { background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body:has([role="dialog"] .paper) * { visibility: hidden; }
+  [role="dialog"] .paper, [role="dialog"] .paper * { visibility: visible !important; }
+  [role="dialog"] { position: absolute !important; inset: 0 !important; background: none !important; display: block !important; padding: 0 !important; }
+  [role="dialog"] > div { max-height: none !important; overflow: visible !important; box-shadow: none !important; max-width: none !important; }
+  [role="dialog"] .paper { position: absolute; inset: 0 0 auto 0; }
+}

@@ -1,27 +1,49 @@
-export type Field = { name: string; type: "text" | "number" | "date"; options?: string; required?: boolean };
+export type Field = { name: string; type: "text" | "number" | "date" | "email" | "tel"; options?: string; required?: boolean; strict?: boolean };
 const L: Record<string, string> = {
-  animal: "Chicken,Goat,Cow,Bull,Calf,Piglet,Pig", move: "Opening Balance,Birth,Purchase,Death,Sale,Transfer In,Transfer Out",
-  plant: "Coffee,Banana,Pineapple,Passion fruit,Pawpaw,Mango,Avocado,Orange,Jackfruit,Breadfruit,Guava",
-  cat: "Feed,Veterinary/Medicine,Seeds/Seedlings,Fertiliser/Manure,Packaging,Tools/Equipment", crop: "Maize,Beans",
-  product: "Silage,Maize Bran,Broken Maize,Maize Flour,Bean Flour", cond: "Good,Fair,Needs Repair,Disposed",
-  role: "Manager,Farm worker,Intern", status: "Active,On Leave,Exited,Contract", pay: "Cash,Mobile Money,Bank",
-  batch: "Chicks,Feed,Medicine,Other cost,Death,Sale"
+  animal: "Chicken,Broiler,Layer,Local chicken,Turkey,Duck,Goat,Sheep,Cow,Bull,Heifer,Calf,Piglet,Pig,Sow,Boar,Rabbit",
+  move: "Opening Balance,Birth,Purchase,Death,Sale,Transfer In,Transfer Out",
+  breed: "Friesian,Jersey,Ankole,Boran,Cross breed,Boer,Mubende goat,Small East African,Large White,Landrace,Duroc,Cobb 500,Ross 308,Kuroiler,Local", sex: "Male,Female",
+  plant: "Coffee (Robusta),Coffee (Arabica),Banana (Matooke),Banana (Bogoya),Banana (Ndiizi),Pineapple,Passion fruit,Pawpaw,Mango,Avocado,Orange,Lemon,Jackfruit,Breadfruit,Guava,Soursop,Pomegranate,Starfruit,Cassava,Sweet potato,Sugar cane,Napier grass",
+  block: "Block A,Block B,Block C,Block D,Garden,Nursery bed",
+  crop: "Maize,Beans", anycrop: "Maize,Beans,Coffee,Matooke,Tomatoes,Cabbage,Onions,Sukuma wiki,Nakati,Pineapple,Cassava,Sweet potatoes,Napier grass",
+  cropact: "Land preparation,Seed selection,Planting,Fertiliser application,Weeding,Spraying,Top dressing,Mulching,Pruning,Irrigation,Harvesting,Drying,Shelling,Storage",
+  nursery: "Potting,Sowing,Grafting,Watering,Produced,Purchased,Sale,Distribution,Loss", produce: "Eggs,Milk,Coffee,Matooke,Vegetables,Fruits,Manure,Honey",
+  cat: "Feed,Veterinary/Medicine,Seeds/Seedlings,Fertiliser/Manure,Pesticides,Packaging,Tools/Equipment,Fuel,Farm produce", unit: "kg,g,litres,ml,bags,sacks,trays,pieces,bottles,boxes,bunches,tonnes",
+  items: "Layers mash,Broiler starter,Broiler finisher,Growers mash,Dairy meal,Pig feed,Maize bran,Mineral lick,Vaccine,Dewormer,Acaricide,Antibiotic,DAP fertiliser,Urea,NPK,Maize seed,Bean seed,Pesticide,Herbicide,Sacks",
+  product: "Silage,Maize Bran,Broken Maize,Maize Flour,Whole Grain,Bean Grain,Bean Flour", cond: "New,Good,Fair,Needs Repair,Disposed",
+  assets: "Land,Farm house,Poultry house,Cattle kraal,Pig sty,Goat shed,Store,Tractor,Pickup truck,Motorcycle,Wheelbarrow,Maize mill,Chaff cutter,Water tank,Water pump,Generator,Solar system,Spray pump,Milking equipment,Feeders and drinkers,Incubator,Fence,Computer,Phone",
+  assetcat: "Land,Buildings,Vehicles,Machinery,Tools,Furniture,Electronics,Water and power", work: "Service,Repair,Replacement of parts,Cleaning,Painting,Inspection",
+  role: "Farm manager,Supervisor,Accountant,Cashier,Storekeeper,Veterinary officer,Agronomist,Field worker,Herdsman,Poultry attendant,Driver,Security guard,Cook,Intern",
+  status: "Active,On Leave,Contract,Exited", contract: "Permanent,Contract,Casual,Internship", pay: "Cash,Mobile Money,Bank",
+  edu: "None,Primary,O-Level,A-Level,Certificate,Diploma,Degree,Masters,Vocational", marital: "Single,Married,Separated,Divorced,Widowed",
+  disability: "None,Physical,Visual,Hearing,Speech,Intellectual,Albinism,Multiple",
+  payperiod: "January,February,March,April,May,June,July,August,September,October,November,December",
+  batch: "Chicks,Feed,Medicine,Other cost,Death,Sale", batchnote: "Broiler starter,Broiler finisher,Vaccine,Vitamins,Litter,Heating,Labour",
+  symptoms: "Coughing,Diarrhoea,Loss of appetite,Weakness,Swelling,Limping,Fever,Wounds,Skin problems,Bloating,Sudden death", treatment: "Antibiotic,Dewormer,Vitamins,Wound care,Acaricide spray,Isolation,Observation",
+  vaccine: "Newcastle,Gumboro,Fowl pox,Marek's,Foot and mouth,Lumpy skin disease,Anthrax,Brucellosis,PPR,Dewormer", location: "Kampala,Wakiso,Mukono,Nsasa,Kira,Namugongo,Kireka,Gayaza,Entebbe,Jinja",
+  liab: "Loan,Supplier,Staff,Tax,Other", priority: "High,Medium,Low", taskstatus: "To do,In progress,Done", health: "Good,Fair,Poor",
+  tasks: "Feed animals,Clean poultry house,Vaccinate,Deworm,Spray crops,Weed,Plant,Harvest,Irrigate,Mulch,Repair fence,Collect eggs,Milk cows,Check stock",
+  cats: "Sales,Animal Purchase,Feed,Seeds/Seedlings,Fertiliser/Manure,Veterinary/Medicine,Labor/Wages,Transport,Fuel,Utilities,Repairs/Maintenance,Training,Accommodation,Meals,Equipment,Tax,Other"
 };
-export const lists = (key: string) => (L[key] ?? "").split(",");
-// "Name:type"; # number, * required, @list
+export const lists = (key: string) => (L[key] ? L[key].split(",") : []);
+// "Name:type"; # number, * required, @list to choose from (or add to), @!list choose only
 const f = (spec: string): Field[] => spec.split(",").map(s => {
-  const [a, options] = s.split("@"), required = a.includes("*"), num = a.includes("#");
+  const [a, o] = s.split("@"), required = a.includes("*"), num = a.includes("#");
   const [name, type] = a.replace(/[#*]/g, "").split(":");
-  return { name, options, required, type: num ? "number" : type === "date" ? "date" : "text" };
+  return { name, options: o?.replace("!", ""), strict: o?.startsWith("!"), required, type: num ? "number" : (type as Field["type"]) ?? "text" };
 });
 export const PAGES: Record<string, Record<string, Field[]>> = {
-  "Broiler batches": { "Broiler batch": f("Batch code*,Date placed*:date,Chicks placed#*"), "Batch activity": f("Batch code*@batchcode,Date*:date,Activity*@batch,Birds#,Amount#,Notes") },
-  "Livestock & plants": { "Livestock movement": f("Date*:date,Animal type*@animal,Movement*@move,Quantity#*,Tag or batch"), "Plant register": f("Plant*@plant,Quantity#*,Block,Date:date"), "Crop production": f("Date*:date,Crop*@crop,Activity,Area (acres)#,Quantity#"), "Tree nursery record": f("Date*:date,Species*@plant,Activity,Quantity#"), "Production record": f("Date*:date,Department@dept,Product*,Quantity#*,Unit") },
-  "Animal health": { "Health record": f("Animal tag or batch*,Date*:date,Symptoms,Treatment,Vet"), "Vaccination & deworming": f("Animal or batch*,Vaccine or drug*,Date*:date,Next due:date") },
-  "Stock & transfers": { "Stock in": f("Date*:date,Item*,Category@cat,Quantity#*,Unit,Cost#"), "Stock out": f("Date*:date,Item*@item,Quantity#*,Department@dept,Batch"), "Internal transfer": f("Date*:date,Crop*@crop,Product*@product,Quantity#*,Unit cost#*,Receiving department*@dept"), "Crop processing": f("Date*:date,Crop*@crop,Input quantity#,Processed product@product,Output quantity#") },
-  "Assets": { "Asset register": f("Description*,Department@dept,Purchase date*:date,Cost#*,Salvage value#,Useful life (years)#,Condition@cond"), "Maintenance": f("Asset*,Date*:date,Work done,Cost#") },
-  "Payroll": { "Salaries & wages": f("Pay date*:date,Employee name*,Department@dept,Pay period,Basic pay#*,Allowances#,Deductions#,Payment method@pay"), "Staff register": f("Full name*,Position@role,Phone,Start date:date,Status@status,Monthly salary#") },
-  "Farm registers": { "Customers & debts": f("Buyer name*,Phone,Invoiced#*,Paid#"), "Liability": f("Date*:date,Lender or supplier*,Original amount#*,Repaid#,Due date:date"), "Budget": f("Month*,Department*@dept,Category,Budget#*") }
+  "Tasks & harvest": { "Task": f("Title*@tasks,Priority*@!priority,Due date*:date,Assigned to@employee,Department@!dept,Status*@!taskstatus,Notes"), "Harvest plan": f("Crop*@anycrop,Field*@block,Planted date*:date,Expected harvest*:date,Expected quantity#,Unit@unit,Crop health@health,Harvested on:date") },
+  "Broiler batches": { "Broiler batch": f("Batch code*,Date placed*:date,Chicks placed#*,Breed@breed,Supplier@supplier"), "Batch activity": f("Batch code*@!batchcode,Date*:date,Activity*@!batch,Birds#,Amount#,Notes@batchnote") },
+  "Livestock & plants": { "Livestock movement": f("Date*:date,Animal type*@animal,Movement*@!move,Quantity#*,Tag or batch@tag,Department@!dept"), "Animal register": f("Tag number*,Animal type*@animal,Breed@breed,Sex@!sex,Date of birth:date,Source@move,Department@!dept,Mother tag@tag"), "Plant register": f("Plant*@plant,Quantity#*,Block@block,Date:date"), "Crop production": f("Date*:date,Crop*@anycrop,Activity*@cropact,Block@block,Area (acres)#,Quantity#,Unit@unit"), "Tree nursery record": f("Date*:date,Species*@plant,Activity@nursery,Quantity#"), "Production record": f("Date*:date,Department@!dept,Product*@produce,Quantity#*,Unit@unit") },
+  "Animal health": { "Health record": f("Animal tag or batch*@tagbatch,Date*:date,Symptoms@symptoms,Treatment@treatment,Vet@employee,Follow-up date:date"), "Vaccination & deworming": f("Animal or batch*@tagbatch,Vaccine or drug*@vaccine,Date*:date,Next due:date,Given by@employee") },
+  "Stock & transfers": { "Stock in": f("Date*:date,Item*@item,Category*@cat,Quantity#*,Unit*@unit,Cost#,Supplier@supplier,Department@!dept,Reorder level#"), "Stock out": f("Date*:date,Item*@!instock,Quantity#*,Department*@!dept,Batch@batchcode,Issued to@employee"), "Internal transfer": f("Date*:date,Crop*@!crop,Product*@product,Quantity#*,Unit@unit,Unit cost#*,Receiving department*@!dept,Received by@employee"), "Crop processing": f("Date*:date,Crop*@anycrop,Input quantity#,Processed product@product,Output quantity#,Unit@unit") },
+  "Assets": { "Asset register": f("Description*@asset,Asset category@assetcat,Department@!dept,Purchase date*:date,Cost#*,Salvage value#,Useful life (years)#,Condition@cond,Serial number,Location@block,Used by@employee"), "Maintenance": f("Asset*@!ownasset,Date*:date,Work done*@work,Cost#,Done by@employee,Next service:date") },
+  "Payroll": { "Salaries & wages": f("Pay date*:date,Employee name*@employee,Department@!dept,Pay period@payperiod,Basic pay#*,Allowances#,Deductions#,Payment method@!pay"), "Staff register": f("Full name*,Sex@!sex,Date of birth:date,Marital status@marital,Education level@edu,Disability@disability,Disability details,Phone:tel,Email:email,Home address@location,Position*@role,Department@!dept,Employment type@contract,Start date:date,Status*@!status,Monthly salary#,Next of kin,Next of kin phone:tel") },
+  "Customers & registers": { "Customers & debts": f("Buyer name*@customer,Phone:tel,Email:email,Location@location,Invoice date:date,Invoiced#,Paid#,Due date:date"), "Liability": f("Date*:date,Lender or supplier*@supplier,Type@liab,Original amount#*,Repaid#,Due date:date"), "Budget": f("Month*,Department*@!dept,Category@cats,Budget#*") }
 };
-export const CATEGORIES = "Sales,Animal Purchase,Feed,Seeds/Seedlings,Fertiliser/Manure,Veterinary/Medicine,Labor/Wages,Transport,Utilities,Repairs/Maintenance,Training,Accommodation,Meals,Equipment,Tax,Other".split(",");
-export const METHODS = "Cash,Mobile Money,Bank,Credit,Other".split(",");
+export const EDITABLE = ["Staff register", "Customers & debts", "Asset register", "Maintenance", "Health record", "Vaccination & deworming", "Plant register", "Budget", "Liability", "Animal register", "Crop production", "Tree nursery record", "Production record", "Task", "Harvest plan"];
+export const INCOME_CATS = ["Sales", "Other income", "Grant", "Training fees", "Capital introduced", "Loan received", "Asset sale"];
+export const EXPENSE_CATS = [...lists("cats").filter(c => c !== "Sales"), "Asset purchase", "Loan repayment", "Owner drawings"];
+export const METHODS = ["Cash", "Mobile Money", "Bank", "Credit"];
+export const EXPENSE_ITEMS = [...lists("items"), "Fuel", "Water bill", "Electricity", "Airtime and internet", "Transport", "Casual labour", "Security", "Repairs", "Vet fees"];

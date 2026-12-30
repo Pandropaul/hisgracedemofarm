@@ -1,4 +1,4 @@
-# His Grace Demo Farm (hisgrace) - version 1
+# His Grace Demo Farm (hisgrace) - version 2
 
 Next.js, React, TypeScript, Tailwind CSS and Supabase.
 
@@ -12,8 +12,8 @@ Needs Node.js 22.6 or newer. Open this folder in Visual Studio Code (or Visual S
     npm run build
 
 ## Database (Supabase SQL Editor)
-- Existing His Grace project that already ran 001 to 003: run `supabase/004_app_v1.sql` only.
-- Brand new project: run 001, 002, 003, 004 in order, then make yourself owner:
+- Existing His Grace project: run only the files you have not run yet, in order (`004_app_v1.sql`, then `005_app_v2.sql`).
+- Brand new project: run 001 to 005 in order, then make yourself owner:
   `update profiles set role='owner', active=true where id=(select id from auth.users where email='YOU');`
 
 ## Deploy on Vercel
@@ -21,9 +21,11 @@ Import the GitHub repository (framework: Next.js). To create logins inside the a
 environment variable `SUPABASE_SERVICE_ROLE_KEY` and redeploy. Never commit that key.
 
 ## Who sees what
-- owner: everything
-- manager: everything except Reports, Approvals, Prices, Users, Audit
-- staff: income entries for this month, animal health, stock in/out, weather, password
+- owner: everything; approves expenses and deletions
+- manager: everything except Reports, Approvals, Prices, Users, Audit; expenses need approval
+- staff: this month's income and their own entries, tasks, animal health, stock in/out, documents, weather
 
-## Not in version 1
-Email alerts; offline saving for registers (income and expense entries do queue offline).
+## Good to know
+- Smart suggestions come from rules in `lib/advice.ts`, using the farm's records, the forecast and the season.
+- Documents (receipts, invoices, quotations) do not post to the accounts.
+- Not included yet: automatic emails, offline saving for registers.
