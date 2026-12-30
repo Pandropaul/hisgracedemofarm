@@ -1,4 +1,4 @@
-export type Tx = { id: string; kind: "income" | "expense"; amount: number; entry_date: string; department_id: number | null; product_id: number | null; quantity: number | null; unit_price: number | null; category: string | null; payment_method: string | null; description: string | null; created_by: string; source_record: string | null; status?: "approved" | "pending" | "rejected" };
+export type Tx = { id: string; kind: "income" | "expense"; amount: number; entry_date: string; department_id: number | null; product_id: number | null; quantity: number | null; unit_price: number | null; category: string | null; payment_method: string | null; description: string | null; created_by: string; source_record: string | null; batch?: string | null; birds?: number | null; status?: "approved" | "pending" | "rejected" };
 export type Rec = { id: string; form: string; data: Record<string, string | number>; created_at?: string };
 export const n = (v: unknown) => Number(v) || 0;
 export const ugx = (v: number) => "UGX " + Math.round(v).toLocaleString("en-US");
@@ -46,26 +46,31 @@ export function stock(recs: Rec[]) {
   }
   return Object.values(m).map(s => ({ ...s, value: s.bought ? (s.cost / s.bought) * s.qty : 0 }));
 }
-export function animals(recs: Rec[]) {
+export function animals(recs: Rec[], tx: Tx[] = []) {
   const c: Record<string, number> = {};
   for (const d of of(recs, "Livestock movement")) {
     const k = String(d["Animal type"]);
     c[k] = (c[k] ?? 0) + (["Death", "Sale", "Transfer Out"].includes(String(d.Movement)) ? -1 : 1) * n(d.Quantity);
   }
-  for (const b of batches(recs)) if (b.alive) c["Broilers"] = (c["Broilers"] ?? 0) + b.alive;
+  for (const b of batches(recs, tx)) if (b.alive) c[b.bird] = (c[b.bird] ?? 0) + b.alive;
   for (const d of of(recs, "Plant register")) c[String(d.Plant)] = (c[String(d.Plant)] ?? 0) + n(d.Quantity);
   return c;
 }
-export function batches(recs: Rec[]) {
+/** Everything known about each poultry batch. Entries marked with a batch and stock issued to it count too. */
+export function batches(recs: Rec[], tx: Tx[] = [], on = today()) {
+  const price = Object.fromEntries(stockCost(recs)), same = (a: unknown, b: string) => String(a ?? "").trim().toLowerCase() === b.toLowerCase();
   return of(recs, "Broiler batch").map(b => {
-    const code = String(b["Batch code"]);
-    const acts = of(recs, "Batch activity").filter(a => String(a["Batch code"]).toLowerCase() === code.toLowerCase());
+    const code = String(b["Batch code"]), acts = of(recs, "Batch activity").filter(a => same(a["Batch code"], code)), own = tx.filter(t => counted(t) && !t.source_record && same(t.batch, code));
     const sum = (k: string, f: (a: string) => boolean) => acts.filter(a => f(String(a.Activity))).reduce((t, a) => t + n(a[k]), 0);
-    const placed = n(b["Chicks placed"]), died = sum("Birds", a => a === "Death"), sold = sum("Birds", a => a === "Sale");
-    const cost = sum("Amount", a => a !== "Sale" && a !== "Death"), sales = sum("Amount", a => a === "Sale");
-    return { code, placed, died, sold, alive: placed - died - sold, cost, sales, profit: sales - cost, mortality: placed ? (died / placed) * 100 : 0, costPerBird: placed - died > 0 ? cost / (placed - died) : 0 };
+    const placed = n(b["Chicks placed"]), died = sum("Birds", a => a === "Death"), sold = sum("Birds", a => a === "Sale") + own.reduce((a, t) => a + n(t.birds), 0);
+    const purchase = placed * n(b["Cost per bird"]), issued = of(recs, "Stock out").filter(s => same(s.Batch, code)).reduce((a, s) => a + n(s.Quantity) * (price[String(s.Item).trim().toLowerCase()] ?? 0), 0);
+    const other = sum("Amount", a => a !== "Sale" && a !== "Death") + own.filter(t => t.kind === "expense").reduce((a, t) => a + n(t.amount), 0);
+    const cost = purchase + issued + other, sales = sum("Amount", a => a === "Sale") + own.filter(t => t.kind === "income").reduce((a, t) => a + n(t.amount), 0);
+    const bird = String(b["Bird type"] ?? "Broilers"), age = b["Date placed"] ? days(String(b["Date placed"]), on) : 0;
+    return { code, bird, age, placed, died, sold, alive: placed - died - sold, purchase, issued, other, cost, sales, profit: sales - cost, mortality: placed ? (died / placed) * 100 : 0, costPerBird: placed - died > 0 ? cost / (placed - died) : 0 };
   });
 }
+function stockCost(recs: Rec[]): [string, number][] { return stock(recs).map(s => [s.item.toLowerCase(), s.bought ? s.cost / s.bought : 0]); }
 /** straight-line depreciation */
 export function assetValue(d: Rec["data"], on = today()) {
   const cost = n(d.Cost), salvage = Math.min(n(d["Salvage value"]), cost), life = n(d["Useful life (years)"]);

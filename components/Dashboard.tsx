@@ -13,12 +13,12 @@ export default function Dashboard({ depts, go }: { depts: Dept[]; go: (t: string
   const load = async () => setD({ tx: await all<Tx>("transactions"), recs: await all<Rec>("records") });
   useEffect(() => { run(load, ""); forecast().then(setW).catch(() => {}); }, []);
   if (!d) return note ?? <p>Loading…</p>;
-  const now = today(), t = totals(d.tx), count = Object.entries(animals(d.recs)).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]), max = Math.max(1, ...count.map(c => c[1]));
+  const now = today(), t = totals(d.tx), count = Object.entries(animals(d.recs, d.tx)).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]), max = Math.max(1, ...count.map(c => c[1]));
   const rank = { High: 0, Medium: 1, Low: 2 } as Record<string, number>;
   const tasks = d.recs.filter(r => r.form === "Task"), openTasks = tasks.filter(r => r.data.Status !== "Done").sort((a, b) => String(a.data["Due date"]).localeCompare(String(b.data["Due date"])) || rank[a.data.Priority] - rank[b.data.Priority]);
   const harvests = of(d.recs, "Harvest plan").filter(h => !h["Harvested on"]).sort((a, b) => String(a["Expected harvest"]).localeCompare(String(b["Expected harvest"])));
   const next = harvests[0] ? days(now, String(harvests[0]["Expected harvest"])) : null;
-  const tips: Tip[] = [...(w ? weatherTips(w) : []), ...farmTips(d.recs, now)], s = season(+now.slice(5, 7), 1)[0];
+  const tips: Tip[] = [...(w ? weatherTips(w) : []), ...farmTips(d.recs, now, d.tx)], s = season(+now.slice(5, 7), 1)[0];
   for (const j of s.jobs) tips.push({ icon: "🌱", title: j, why: `${s.month}: ${s.name.toLowerCase()}.`, priority: "Low" });
   const fresh = tips.filter(x => !openTasks.some(o => o.data.Title === x.title));
   const add = (x: Tip) => run(async () => { await must(db.from("records").insert({ form: "Task", data: { Title: x.title, Priority: x.priority, "Due date": now, Status: "To do", Notes: x.why, ...(x.dept ? { Department: x.dept } : {}) } })); await load(); }, "Task added.");
@@ -41,7 +41,7 @@ export default function Dashboard({ depts, go }: { depts: Dept[]; go: (t: string
       <Card title="Harvest countdown" action={<button className={ghost} onClick={() => go("Tasks & harvest")}>Harvest plans ›</button>}>{harvests.length ? harvests.slice(0, 4).map((h, i) => { const from = String(h["Planted date"]), to = String(h["Expected harvest"]), left = days(now, to), pct = Math.min(100, Math.max(2, (days(from, now) / Math.max(1, days(from, to))) * 100)); return <div key={i} className="mb-3 rounded-2xl bg-slate-50 p-3"><div className="flex justify-between"><b>{h.Crop} · {h.Field}</b><span className="text-sm">{left < 0 ? `${-left} days late` : `${left} days left`}</span></div><div className="my-2 h-2.5 rounded-full bg-slate-200"><div className="h-full rounded-full bg-gradient-to-r from-green-600 to-yellow-300" style={{ width: `${pct}%` }} /></div><div className="text-sm text-slate-600">Crop health: {h["Crop health"] || "not recorded"}</div></div>; }) : <p className="text-sm text-slate-500">Add a harvest plan under Tasks & harvest.</p>}</Card>
     </div>
     {w && <Card title="Weather today" action={<button className={ghost} onClick={() => go("Weather")}>7 days ›</button>}><div className="flex items-center gap-4"><Scene kind={sky(w.weather_code[0])} className="h-20 w-36 rounded-2xl" /><div><b className="text-2xl">{Math.round(w.temperature_2m_max[0])}°C</b><div>{skyName[sky(w.weather_code[0])]}, {w.precipitation_probability_max[0]}% chance of rain</div></div></div></Card>}
-    <Card title="Birds, animals and plants">{count.length ? count.map(([name, v]) => <div key={name} className="my-1 flex items-center gap-2 text-sm"><span className="w-32 shrink-0">{name}</span><i className="h-4 min-w-1 rounded bg-green-800" style={{ width: `${(v / max) * 60}%` }} /><b>{v.toLocaleString()}</b></div>) : <p className="text-sm text-slate-500">Add them under Livestock & plants or Broiler batches.</p>}</Card>
+    <Card title="Birds, animals and plants">{count.length ? count.map(([name, v]) => <div key={name} className="my-1 flex items-center gap-2 text-sm"><span className="w-32 shrink-0">{name}</span><i className="h-4 min-w-1 rounded bg-green-800" style={{ width: `${(v / max) * 60}%` }} /><b>{v.toLocaleString()}</b></div>) : <p className="text-sm text-slate-500">Add them under Livestock & plants or Poultry.</p>}</Card>
     <Card title="Departments (all records to date)"><Table head={["Department", "Income", "Expenditure", "Profit"]} rows={departments(d.tx, of(d.recs, "Internal transfer"), depts).map(x => [x.name, ugx(x.income), ugx(x.expense), <b key="p" className={x.profit < 0 ? "text-red-700" : "text-green-800"}>{ugx(x.profit)}</b>])} /></Card>
     <button className={btn} onClick={() => go("Entries")}>＋ New entry</button>
   </>);

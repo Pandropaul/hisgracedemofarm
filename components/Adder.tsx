@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { db, must } from "@/lib/supabase";
 import { n, today, type Rec } from "@/lib/calc";
-import { PAGES } from "@/lib/forms";
+import { named, nextBatch, PAGES } from "@/lib/forms";
 import { loadPicks, type Picks } from "@/lib/picks";
 import ProductForm from "./ProductForm";
 import RecordFields, { fieldOptions } from "./RecordFields";
@@ -11,7 +11,7 @@ import { btn, Field, input, Modal, useAction, type Dept, type Me, type Product }
 export const TARGETS: Record<string, { page: string; form: string; name: string; what: string }> = {
   employee: { page: "Payroll", form: "Staff register", name: "Full name", what: "employee" }, customer: { page: "Customers & registers", form: "Customers & debts", name: "Buyer name", what: "customer" },
   supplier: { page: "Customers & registers", form: "Supplier", name: "Supplier name", what: "supplier" }, asset: { page: "Assets", form: "Asset register", name: "Description", what: "asset" }, ownasset: { page: "Assets", form: "Asset register", name: "Description", what: "asset" },
-  item: { page: "Stock & transfers", form: "Stock in", name: "Item", what: "stock item" }, instock: { page: "Stock & transfers", form: "Stock in", name: "Item", what: "stock item" }, batchcode: { page: "Broiler batches", form: "Broiler batch", name: "Batch code", what: "broiler batch" },
+  item: { page: "Stock & transfers", form: "Stock in", name: "Item", what: "stock item" }, instock: { page: "Stock & transfers", form: "Stock in", name: "Item", what: "stock item" }, batchcode: { page: "Poultry", form: "Broiler batch", name: "Batch code", what: "poultry batch" },
   tag: { page: "Livestock & plants", form: "Animal register", name: "Tag number", what: "animal" }, tagbatch: { page: "Livestock & plants", form: "Animal register", name: "Tag number", what: "animal" }
 };
 type Ask = { kind: string; label: string; typed: string; done: (v: string) => void };
@@ -25,7 +25,7 @@ function RecordAdd({ ask, depts, onSaved }: { ask: Ask; depts: Dept[]; onSaved: 
   const save = (e: React.FormEvent) => { e.preventDefault(); run(async () => {
     const data: Record<string, string | number> = {}; for (const f of spec) { const x = value(f).trim(); if (x) data[f.name] = f.type === "number" ? n(x) : x; }
     await must(db.from("records").insert({ form: t.form, data })); onSaved(String(data[t.name])); }); };
-  return <>{note}<p className="mb-3 text-sm text-slate-600">This is saved under <b>{t.page}, {t.form}</b>, then chosen for you.</p><form onSubmit={save} className="grid gap-3 sm:grid-cols-2"><RecordFields form={t.form} spec={spec} value={value} change={(k, x) => setV(o => ({ ...o, [k]: x }))} options={f => fieldOptions(f, t.form, depts, picks, [] as Rec[], false)} /><div className="flex items-end"><button className={btn} disabled={busy}>Save {t.what}</button></div></form></>;
+  return <>{note}<p className="mb-3 text-sm text-slate-600">This is saved under <b>{t.page}, {named(t.form)}</b>, then chosen for you.</p><form onSubmit={save} className="grid gap-3 sm:grid-cols-2"><RecordFields form={t.form} spec={spec} value={value} change={(k, x) => setV(o => ({ ...o, [k]: x, ...(k === "Bird type" ? { "Batch code": nextBatch(x, picks.batchcode ?? []) } : {}) }))} options={f => fieldOptions(f, t.form, depts, picks, [] as Rec[], false, v)} /><div className="flex items-end"><button className={btn} disabled={busy}>Save {t.what}</button></div></form></>;
 }
 function NameAdd({ ask, save }: { ask: Ask; save: (v: string) => Promise<void> }) {
   const [v, setV] = useState(ask.typed), { busy, run, note } = useAction();
@@ -43,12 +43,12 @@ export default function Adder({ me, depts, products, reload, children }: { me: M
     open: a => setStack(s => [...s, a]), more: k => (k && extra[k]) || [], version
   };
   const known = (a: Ask) => (TARGETS[a.kind] || a.kind === "product") && allowed(a.kind);
-  const named = async (a: Ask, v: string) => {
+  const byName = async (a: Ask, v: string) => {
     if (a.kind === "dept") { await must(db.from("departments").insert({ name: v })); await reload(); }
     // remembered for next time; the choice still works here if it cannot be saved
     else if (a.kind && !TARGETS[a.kind] && a.kind !== "product") await db.from("records").insert({ form: "List option", data: { List: a.kind, Value: v } });
     finish(a, v);
   };
   return <Context.Provider value={ctx}>{children}{stack.map((a, i) => <Modal key={i} title={ctx.text(a.kind, a.label)} onClose={() => setStack(s => s.filter(x => x !== a))}>
-    {known(a) ? a.kind === "product" ? <ProductForm depts={depts} products={products} start={{ name: a.typed }} onSaved={async v => { await reload(); finish(a, v); }} /> : <RecordAdd ask={a} depts={depts} onSaved={v => finish(a, v)} /> : <NameAdd ask={a} save={v => named(a, v)} />}</Modal>)}</Context.Provider>;
+    {known(a) ? a.kind === "product" ? <ProductForm depts={depts} products={products} start={{ name: a.typed }} onSaved={async v => { await reload(); finish(a, v); }} /> : <RecordAdd ask={a} depts={depts} onSaved={v => finish(a, v)} /> : <NameAdd ask={a} save={v => byName(a, v)} />}</Modal>)}</Context.Provider>;
 }

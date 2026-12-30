@@ -2,13 +2,13 @@
 import { useEffect, useState } from "react";
 import { db, must, all } from "@/lib/supabase";
 import { counted, today, totals, ugx, type Tx } from "@/lib/calc";
-import { EXPENSE_CATS, EXPENSE_ITEMS, INCOME_CATS, METHODS } from "@/lib/forms";
+import { NO_BATCH, EXPENSE_CATS, EXPENSE_ITEMS, INCOME_CATS, METHODS } from "@/lib/forms";
 import { loadPicks, type Picks } from "@/lib/picks";
 import DocPicker from "./DocPicker";
 import ProductForm from "./ProductForm";
 import { Badge, Box, btn, Combo, ghost, input, Card, Field, Modal, Table, useAction, type Dept, type Me, type Product } from "./ui";
 type Row = Tx & { documents: { storage_path: string }[]; delete_requests: { status: string }[] };
-const blank = (kind = "income") => ({ entry_date: today(), kind, item: "", dept: "", quantity: "1", unit_price: "", category: kind === "income" ? "Sales" : "", payment_method: "Cash", notes: "" });
+const blank = (kind = "income") => ({ entry_date: today(), kind, item: "", dept: "", quantity: "1", unit_price: "", category: kind === "income" ? "Sales" : "", payment_method: "Cash", notes: "", batch: "", birds: "" });
 const queue = () => JSON.parse(localStorage.getItem("queue") || "[]") as Record<string, unknown>[];
 export type Sale = { item: string; quantity: number; price: number; date: string };
 export default function Entries({ me, depts, products, reload, onReceipt }: { me: Me; depts: Dept[]; products: Product[]; reload: () => Promise<void>; onReceipt: (s: Sale) => void }) {
@@ -32,6 +32,8 @@ export default function Entries({ me, depts, products, reload, onReceipt }: { me
   const product = income ? onSale.find(p => p.name.toLowerCase() === f.item.trim().toLowerCase()) : undefined;
   const price = product ? Number(edit?.product_id === product.id ? edit.unit_price : product.unit_price) : Number(f.unit_price || 0);
   const amount = Math.round(price * Number(f.quantity || 0));
+  const poultry = (product ? depts.find(d => d.id === product.department_id)?.name : f.dept) === "Poultry", hasBatch = poultry && !!f.batch && f.batch !== NO_BATCH, liveBirds = /^birds?$/i.test(product?.unit ?? "");
+  const birds = liveBirds ? f.quantity : f.birds;
   const past = (kind: string) => rows.filter(r => r.kind === kind && !r.product_id && !r.source_record).map(r => (r.description ?? "").split(" — ")[0]).filter(Boolean);
   const items = [...new Set(income ? [...onSale.map(p => p.name), ...past("income")] : [...(picks.item ?? []), ...EXPENSE_ITEMS, ...past("expense")])];
   const cats = [...new Set([...(income ? INCOME_CATS : EXPENSE_CATS), ...rows.filter(r => r.kind === f.kind).map(r => r.category ?? "").filter(Boolean)])];
@@ -43,7 +45,7 @@ export default function Entries({ me, depts, products, reload, onReceipt }: { me
     const dept = product?.department_id ?? depts.find(d => d.name === f.dept)?.id;
     if (!dept) return setMsg("Choose a department.");
     const description = product ? f.notes : f.item.trim() + (f.notes ? " — " + f.notes : "");
-    const t = { entry_date: f.entry_date, kind: f.kind, product_id: product?.id ?? null, department_id: dept, quantity: Number(f.quantity), unit_price: price, amount, category: f.category, payment_method: f.payment_method, description };
+    const t = { entry_date: f.entry_date, kind: f.kind, product_id: product?.id ?? null, department_id: dept, quantity: Number(f.quantity), unit_price: price, amount, category: f.category, payment_method: f.payment_method, description, ...(hasBatch ? { batch: f.batch, birds: income ? Number(birds) || 0 : null } : edit?.batch ? { batch: null, birds: null } : {}) };
     const offline = !navigator.onLine;
     run(async () => {
       let id = edit?.id;
@@ -77,7 +79,7 @@ export default function Entries({ me, depts, products, reload, onReceipt }: { me
   };
   const open = (path: string) => { const w = window.open("", "_blank"); run(async () => { const d = await must(db.storage.from("documents").createSignedUrl(path, 60)); if (w && d) w.location.href = d.signedUrl; }, ""); };
   const nameOf = (x: Row) => products.find(p => p.id === x.product_id)?.name ?? (x.description?.split(" — ")[0] || x.category || "");
-  const startEdit = (x: Row) => { const q = x.quantity ?? 1; setEdit(x); setF({ entry_date: x.entry_date, kind: x.kind, item: nameOf(x), dept: depts.find(d => d.id === x.department_id)?.name ?? "", quantity: String(q), unit_price: String(x.unit_price ?? Number(x.amount) / Number(q)), category: x.category ?? "", payment_method: x.payment_method ?? "Cash", notes: x.product_id ? x.description ?? "" : (x.description ?? "").split(" — ")[1] ?? "" }); scrollTo(0, 0); };
+  const startEdit = (x: Row) => { const q = x.quantity ?? 1; setEdit(x); setF({ entry_date: x.entry_date, kind: x.kind, item: nameOf(x), dept: depts.find(d => d.id === x.department_id)?.name ?? "", quantity: String(q), unit_price: String(x.unit_price ?? Number(x.amount) / Number(q)), category: x.category ?? "", payment_method: x.payment_method ?? "Cash", notes: x.product_id ? x.description ?? "" : (x.description ?? "").split(" — ")[1] ?? "", batch: x.batch ?? NO_BATCH, birds: String(x.birds ?? "") }); scrollTo(0, 0); };
   const month = totals(rows.filter(r => r.entry_date.startsWith(today().slice(0, 7)))), pending = rows.filter(r => r.status === "pending").length;
   return (<>
     {note}
@@ -92,6 +94,8 @@ export default function Entries({ me, depts, products, reload, onReceipt }: { me
         {product ? <Field label="Department"><input readOnly className={input} value={depts.find(d => d.id === product.department_id)?.name ?? ""} /></Field> : <Box label="Department *"><Combo kind="dept" label="Department" strict required value={f.dept} onChange={set("dept")} options={depts.map(d => d.name)} /></Box>}
         <Box label="Category *"><Combo kind={income ? "incomecat" : "expensecat"} label="Category" required value={f.category} onChange={set("category")} options={cats} /></Box>
         <Box label="Payment method *"><Combo kind="method" label="Payment method" required value={f.payment_method} onChange={set("payment_method")} options={METHODS} /></Box>
+        {poultry && <Box label="Poultry batch *"><Combo label="Poultry batch" strict required kind="batchcode" value={f.batch} onChange={set("batch")} options={[...(picks.batchcode ?? []), NO_BATCH]} /></Box>}
+        {hasBatch && income && <Field label="Birds sold from this batch"><input type="number" min="0" step="1" className={input} readOnly={liveBirds} placeholder="0 for eggs or manure" value={birds} onChange={e => set("birds")(e.target.value)} /></Field>}
         <Field label="Notes"><input className={input} value={f.notes} onChange={e => set("notes")(e.target.value)} /></Field>
         <DocPicker file={doc} onFile={setDoc} />
         <div className="flex items-end gap-2"><button className={btn} disabled={busy}>Save</button>{edit && <button type="button" className={ghost} onClick={() => { setEdit(null); setF(blank()); }}>Cancel</button>}</div>
@@ -102,7 +106,7 @@ export default function Entries({ me, depts, products, reload, onReceipt }: { me
     {adding != null && <Modal title={products.some(p => p.name === adding) ? "Set product price" : "Add a product"} onClose={() => setAdding(null)}><ProductForm depts={depts} products={products} start={products.find(p => p.name === adding) ?? { name: adding }} onSaved={async name => { await reload(); setAdding(null); set("item")(name); }} /></Modal>}
     {waiting > 0 && <Card>{waiting} entries waiting for internet.</Card>}
     <Card title="Entries">
-      <Table head={["Date", "Type", "Item", "Category", "Department", "Qty", "Unit price", "Amount", "Status", "Actions"]} rows={rows.map(x => [x.entry_date, x.kind === "income" ? "Income" : "Expense", nameOf(x), x.category, depts.find(d => d.id === x.department_id)?.name, x.quantity, x.unit_price ? ugx(Number(x.unit_price)) : "", ugx(Number(x.amount)),
+      <Table head={["Date", "Type", "Item", "Category", "Department", "Batch", "Qty", "Unit price", "Amount", "Status", "Actions"]} rows={rows.map(x => [x.entry_date, x.kind === "income" ? "Income" : "Expense", nameOf(x), x.category, depts.find(d => d.id === x.department_id)?.name, x.batch, x.quantity, x.unit_price ? ugx(Number(x.unit_price)) : "", ugx(Number(x.amount)),
         <Badge key="s" tone={counted(x) ? "green" : x.status === "pending" ? "amber" : "red"}>{counted(x) ? "Approved" : x.status === "pending" ? "Pending" : "Rejected"}</Badge>,
         <div key="a" className="flex flex-wrap gap-1">
           {x.source_record ? <span className="text-xs text-slate-500">from payroll/batch</span> : <>

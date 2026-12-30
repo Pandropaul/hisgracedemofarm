@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { totals, period, departments, stock, batches, assetValue, netPay, owed, animals, cashFlow, age, type Tx, type Rec } from "../lib/calc.ts";
+import { isBird, lists, nextBatch } from "../lib/forms.ts";
 import { farmTips, season } from "../lib/advice.ts";
 const tx = (kind: "income" | "expense", amount: number, department_id = 1) => ({ kind, amount, department_id, product_id: null, category: kind === "income" ? "Sales" : null }) as Tx;
 const r = (form: string, data: Rec["data"]) => ({ id: "x", form, data }) as Rec;
@@ -34,4 +35,15 @@ test("suggestions come from records", () => {
   const t = farmTips(recs, "2026-12-30").map(x => x.title);
   assert.ok(t.includes("Sell batch B1")); assert.ok(t.includes("Restock Mash")); assert.ok(t.includes("Follow up Ann"));
   assert.deepEqual(season(12).map(x => x.month), ["December", "January", "February"]);
+});
+
+test("batch cost adds bird cost, stock used and marked entries; pending ones wait", () => {
+  const recs = [r("Broiler batch", { "Batch code": "LY-001", "Bird type": "Layers", "Chicks placed": 50, "Cost per bird": 4000, "Date placed": "2026-12-01" }), r("Stock in", { Item: "Mash", Quantity: 100, Cost: 200000 }), r("Stock out", { Item: "Mash", Quantity: 10, Batch: "LY-001" })];
+  const e = (kind: "income" | "expense", amount: number, more: Partial<Tx> = {}) => ({ kind, amount, batch: "ly-001", source_record: null, ...more }) as Tx;
+  const [b] = batches(recs, [e("expense", 30000), e("expense", 99, { status: "pending" }), e("expense", 200000, { source_record: "x" }), e("income", 60000, { birds: 5 })], "2026-12-31");
+  assert.equal(b.cost, 200000 + 20000 + 30000); assert.equal(b.alive, 45); assert.equal(b.sales, 60000); assert.equal(b.age, 30);
+});
+test("batch numbers and animal lists", () => {
+  assert.equal(nextBatch("Layers", ["LY-002", "BR-009"]), "LY-003"); assert.equal(nextBatch("Ostrich", []), "OS-001");
+  assert.ok(!lists("animal").some(isBird)); assert.ok(!["breed", "breedcattle", "breedgoat", "breedpig"].flatMap(lists).some(isBird));
 });

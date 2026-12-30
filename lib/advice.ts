@@ -1,4 +1,4 @@
-import { batches, days, inPeriod, n, of, stock, type Rec } from "./calc.ts";
+import { batches, days, inPeriod, n, of, stock, type Rec, type Tx } from "./calc.ts";
 export type Forecast = { time: string[]; weather_code: number[]; temperature_2m_max: number[]; temperature_2m_min: number[]; precipitation_probability_max: number[]; precipitation_sum: number[] };
 export type Sky = "sun" | "cloud" | "rain" | "storm";
 export const sky = (code: number): Sky => code >= 95 ? "storm" : code >= 51 ? "rain" : code >= 2 ? "cloud" : "sun";
@@ -31,10 +31,11 @@ export function weatherTips(f: Forecast): Tip[] {
   ];
 }
 /** Suggestions worked out from the farm's own records. */
-export function farmTips(recs: Rec[], today: string): Tip[] {
-  const tips: Tip[] = [], live = new Map(batches(recs).map(b => [b.code, b]));
+export function farmTips(recs: Rec[], today: string, tx: Tx[] = []): Tip[] {
+  const tips: Tip[] = [], live = new Map(batches(recs, tx, today).map(b => [b.code, b]));
   for (const b of of(recs, "Broiler batch")) { const x = live.get(String(b["Batch code"])), age = days(String(b["Date placed"]), today); if (!x?.alive) continue;
-    if (age >= 40) tips.push({ icon: "🐔", title: `Sell batch ${x.code}`, why: `${x.alive} birds are ${age} days old.`, priority: "High", dept: "Poultry" });
+    if (/broiler/i.test(x.bird) && age >= 40) tips.push({ icon: "🐔", title: `Sell batch ${x.code}`, why: `${x.alive} birds are ${age} days old.`, priority: "High", dept: "Poultry" });
+    if (/layer/i.test(x.bird) && age >= 119 && age <= 140) tips.push({ icon: "🥚", title: `Move batch ${x.code} to layers mash`, why: `The birds are ${age} days old and close to laying.`, priority: "Medium", dept: "Poultry" });
     if (x.mortality > 5) tips.push({ icon: "⚠️", title: `Check batch ${x.code} with a vet`, why: `${x.mortality.toFixed(1)}% of the birds have died.`, priority: "High", dept: "Poultry" }); }
   const level: Record<string, number> = {}; for (const d of of(recs, "Stock in")) if (d["Reorder level"]) level[String(d.Item).trim().toLowerCase()] = n(d["Reorder level"]);
   for (const s of stock(recs)) { const l = level[s.item.toLowerCase()]; if (l != null ? s.qty <= l : s.bought > 0 && s.qty <= s.bought * 0.15) tips.push({ icon: "🌽", title: `Restock ${s.item}`, why: `${s.qty} ${s.unit} left.`, priority: s.qty <= 0 ? "High" : "Medium" }); }

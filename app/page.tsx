@@ -15,7 +15,7 @@ import Reports from "@/components/Reports";
 import Weather from "@/components/Weather";
 import { Approvals, Audit, Password, Prices, Users } from "@/components/Admin";
 import type { Dept, Me, Product, Settings } from "@/components/ui";
-const ICONS: Record<string, string> = { Dashboard: "🏡", Entries: "💰", "Tasks & harvest": "📋", "Broiler batches": "🐔", "Livestock & plants": "🐄", "Animal health": "🐐", "Stock & transfers": "🌽", Assets: "🚜", Payroll: "💵", "Customers & registers": "📒", Documents: "🧾", Weather: "⛅", Reports: "📊", Approvals: "✅", Prices: "🏷️", Users: "👥", Audit: "🔍", Password: "🔑" };
+const ICONS: Record<string, string> = { Dashboard: "🏡", Entries: "💰", "Tasks & harvest": "📋", Poultry: "🐔", "Livestock & plants": "🐄", "Animal health": "🐐", "Stock & transfers": "🌽", Assets: "🚜", Payroll: "💵", "Customers & registers": "📒", Documents: "🧾", Weather: "⛅", Reports: "📊", Approvals: "✅", Prices: "🏷️", Users: "👥", Audit: "🔍", Password: "🔑" };
 const OWNER_ONLY = ["Reports", "Approvals", "Prices", "Users", "Audit"], STAFF = ["Entries", "Tasks & harvest", "Documents", "Animal health", "Stock & transfers", "Weather", "Password"];
 export default function Page() {
   const [state, setState] = useState<"loading" | "out" | "in" | "recovery">("loading"), [me, setMe] = useState<Me>(), [notice, setNotice] = useState("");

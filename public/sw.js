@@ -1,5 +1,5 @@
 // network first so updates arrive when online; cached copy when offline
-const C = "hisgrace-v3";
+const C = "hisgrace-v4";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x)))).then(() => clients.claim())));
 self.addEventListener("fetch", e => {
