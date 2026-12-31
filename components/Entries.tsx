@@ -6,13 +6,13 @@ import { CROP_DEPTS, lists, NO_PLOT, NO_BATCH, EXPENSE_CATS, EXPENSE_ITEMS, INCO
 import { loadPicks, type Picks } from "@/lib/picks";
 import { attach, openFile } from "@/lib/files";
 import { askedText, askFix } from "@/lib/fix";
-import { canForm } from "@/lib/access";
+import { canForm, runs } from "@/lib/access";
 import DocPicker from "./DocPicker";
 import Tools from "./Tools";
 import DeleteDialog, { ReasonDialog } from "./DeleteDialog";
 import { ENTRIES } from "@/lib/bulk";
 import ProductForm from "./ProductForm";
-import { Act, Acts, Badge, DateInput, isBoss, Box, btn, Combo, ghost, input, Card, Field, Modal, Table, useAction, type Dept, type Me, type Product } from "./ui";
+import { Act, Acts, Badge, DateInput, Box, btn, Combo, ghost, input, Card, Field, Modal, Table, useAction, type Dept, type Me, type Product } from "./ui";
 type Row = Tx & { documents: { storage_path: string }[]; delete_requests: { status: string }[] };
 const blank = (kind = "income") => ({ entry_date: today(), kind, item: "", dept: "", quantity: "1", unit_price: "", category: kind === "income" ? "Sales" : "", payment_method: "Cash", notes: "", batch: "", birds: "", block: "", reason: "" });
 const queue = () => JSON.parse(localStorage.getItem("queue") || "[]") as Record<string, unknown>[];
@@ -22,7 +22,7 @@ export default function Entries({ me, depts, products, reload, onReceipt }: { me
   const [waiting, setWaiting] = useState(0), [doc, setDoc] = useState<File | null>(null), [adding, setAdding] = useState<string | null>(null);
   const [asked, setAsked] = useState<string[]>([]), [rid, setRid] = useState(() => crypto.randomUUID()), [stuck, setStuck] = useState<string[]>([]), [removing, setRemoving] = useState<Row | null>(null);
   const { busy, run, setMsg, note, errors } = useAction();
-  const boss = isBoss(me), owner = me.role === "owner", fixing = !!edit && !owner && edit.status !== "pending", income = f.kind === "income";
+  const boss = runs(me, "Entries"), owner = me.role === "owner", fixing = !!edit && !owner && edit.status !== "pending", income = f.kind === "income";
   const load = async () => { setRows((await all<Row>("transactions", "*,documents(storage_path),delete_requests(status)")).sort((a, b) => b.entry_date.localeCompare(a.entry_date))); setWaiting(queue().length); const { data } = await db.from("corrections").select("target_id").eq("status", "pending"); setAsked((data ?? []).map(c => c.target_id)); };
   const flush = async () => {
     const left = [], why: string[] = [];

@@ -1,5 +1,5 @@
 -- Version 4: trash, custom roles, readable audit trail, AI assistant limits. Run after 009. Safe to run more than once.
-create or replace function public.rules_version() returns int language sql immutable as $$ select 10 $$;
+create or replace function public.rules_version() returns int language sql immutable as $$ select 11 $$;
 
 -- ---------- custom roles: a name, how much of the farm they see, and what they may open ----------
 create unique index if not exists role_names on public.roles (lower(trim(name)));
@@ -8,11 +8,10 @@ drop policy if exists ro_see on public.roles;
 create policy ro_see on public.roles for select using (public.my_role() is not null);
 drop policy if exists ro_set on public.roles;
 create policy ro_set on public.roles for all using (public.my_role()::text = 'owner') with check (public.my_role()::text = 'owner');
-do $$ begin alter table public.profiles add constraint profile_role foreign key (role_id) references public.roles(id); exception when duplicate_object then null; end $$;
 create or replace function public.tidy_role() returns trigger language plpgsql set search_path = public as $$
 begin
   new.name := trim(new.name);
-  if new.name = '' or lower(new.name) in ('owner','manager','storekeeper','attendant') then perform fail('name', 'Choose another name for this role'); end if;
+  if new.name = '' or lower(new.name) = 'owner' then perform fail('name', 'Choose another name for this role'); end if;
   if exists (select 1 from roles where lower(name) = lower(new.name) and id <> new.id) then perform fail('name', 'There is already a role with this name'); end if;
   if new.base <> 'manager' then new.allow := array(select x from unnest(new.allow) x where x not in ('Dashboard','Approvals','Audit','Reports')); end if;
   if new.base = 'storekeeper' then new.allow := array_remove(new.allow, 'Entries'); end if;
@@ -21,44 +20,65 @@ begin
 end $$;
 drop trigger if exists a_tidy on public.roles;
 create trigger a_tidy before insert or update on public.roles for each row execute function public.tidy_role();
+-- the widest of someone's roles decides how far back they may enter dates and who approves their work
+create or replace function public.widest(ids uuid[]) returns text language sql stable security definer set search_path = public as $$
+  select base from roles where id = any(ids) order by array_position(array['manager','storekeeper','staff'], base) limit 1 $$;
 create or replace function public.role_users() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'DELETE' then
-    if exists (select 1 from profiles where role_id = old.id) then raise exception 'People still have this role. Give them another one first'; end if; return old;
+    if exists (select 1 from profiles where old.id = any(role_ids)) then raise exception 'People still have this role. Take it off them first'; end if; return old;
   end if;
-  update profiles set role = new.base::user_role where role_id = new.id and role::text <> new.base; return new;
+  update profiles set role = widest(role_ids)::user_role where new.id = any(role_ids) and role::text not in ('owner', widest(role_ids)); return new;
 end $$;
 drop trigger if exists b_users on public.roles;
 create trigger b_users after update on public.roles for each row execute function public.role_users();
 drop trigger if exists b_gone on public.roles;
 create trigger b_gone before delete on public.roles for each row execute function public.role_users();
-create or replace function public.set_base() returns trigger language plpgsql security definer set search_path = public as $$
-declare b text;
-begin
-  if new.role_id is null then return new; end if;
-  select base into b from roles where id = new.role_id;
-  if tg_op = 'INSERT' or new.role_id is distinct from old.role_id or new.role = old.role then new.role := b::user_role;
-  elsif new.role::text <> b then new.role_id := null; end if;
-  return new;
-end $$;
+
+-- Attendant, Storekeeper and Manager become ordinary roles the first time this runs; after that the owner's changes are kept
 drop trigger if exists a_base on public.profiles;
+do $$ declare k text; begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'roles' and column_name = 'starter') then
+    alter table public.roles add column starter text unique;
+    insert into public.roles(name, base, starter, allow) values
+      ('Attendant','staff','staff', array['Entries','Document','Task','Batch activity','Health record','Vaccination & deworming','Crop production','Production record','Stock request']),
+      ('Storekeeper','storekeeper','storekeeper', array['Task','Stock in','Stock out','Stock request','Supplier']),
+      ('Manager','manager','manager', array['Entries','Document','Dashboard','Approvals','Audit','Task','Harvest plan','Plot','Broiler batch','Batch activity','Poultry house','Litter transfer','Livestock movement','Animal register','Birth record','Plant register','Crop production','Tree nursery record','Production record','Health record','Vaccination & deworming',
+        'Stock in','Stock out','Stock request','Internal transfer','Crop processing','Asset register','Maintenance','Salaries & wages','Staff register','Customers & debts','Supplier','Liability','Budget']);
+  end if;
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'role_id') then
+    execute 'update public.profiles set role_ids = array[role_id] where role_id is not null and role_ids = ''{}'''; execute 'alter table public.profiles drop column role_id'; end if;
+  update public.profiles p set role_ids = array[r.id] from public.roles r where p.role_ids = '{}' and p.role::text <> 'owner' and r.starter = p.role::text;
+end $$;
+create or replace function public.set_base() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.role_ids := array(select r.id from roles r where r.id = any(new.role_ids) order by r.name);
+  if tg_op = 'UPDATE' and new.role is distinct from old.role and new.role_ids = old.role_ids then new.role_ids := '{}'; end if;
+  if new.role::text = 'owner' and (tg_op = 'INSERT' or new.role_ids = '{}' or old.role::text <> 'owner') then new.role_ids := '{}'; return new; end if;
+  if new.role_ids = '{}' and (tg_op = 'INSERT' or new.role is distinct from old.role) then new.role_ids := array(select id from roles where starter = new.role::text); end if;
+  if new.role_ids = '{}' then if new.active then perform fail('role_ids', 'Everyone needs at least one role. To stop someone signing in, deactivate them'); end if; return new; end if;
+  new.role := widest(new.role_ids)::user_role; return new;
+end $$;
 create trigger a_base before insert or update on public.profiles for each row execute function public.set_base();
 
 drop policy if exists r_see on public.records;
-create policy r_see on public.records for select using (case when (select public.my_allow()) is not null then
-    (form = 'List option' or form = any((select public.my_allow())::text[])) and (created_by = auth.uid() or form in ('Task','List option') or (select public.my_role()::text) = 'manager' or ((select public.my_role()::text) = 'storekeeper' and form in ('Stock in','Stock out','Stock request','Supplier')))
-  else case (select public.my_role()::text) when 'owner' then true when 'manager' then true
-    when 'staff' then created_by = auth.uid() or form in ('Task','List option') when 'storekeeper' then created_by = auth.uid() or form in ('Task','List option','Stock in','Stock out','Stock request','Supplier') else false end end);
+create policy r_see on public.records for select using (case (select public.my_role()::text) when 'owner' then true else (select public.my_role()) is not null and (form = 'List option' or
+  (form = any((select public.my_allow())::text[]) and (created_by = auth.uid() or form = 'Task' or form = any((select public.my_wide())::text[])))) end);
+-- tasks are given out by those who see everyone's; others mark them done
 drop policy if exists r_add on public.records;
-create policy r_add on public.records for insert with check (created_by = auth.uid() and deleted_at is null and case when public.my_allow() is not null then public.my_role() is not null and (form = 'List option' or form = any(public.my_allow()))
-  else case public.my_role()::text when 'owner' then true when 'manager' then true
-    when 'staff' then form in ('Batch activity','Health record','Vaccination & deworming','Crop production','Production record','Stock request','Document','List option')
-    when 'storekeeper' then form in ('Stock in','Stock out','Stock request','Supplier','List option') else false end end);
+create policy r_add on public.records for insert with check (created_by = auth.uid() and deleted_at is null and public.my_role() is not null and (public.my_role()::text = 'owner' or form = 'List option' or
+  (form = any(public.my_allow()) and (form <> 'Task' or 'Task' = any(public.my_wide())))));
 drop policy if exists r_edit on public.records;
-create policy r_edit on public.records for update using (public.my_role()::text = 'manager' and deleted_at is null and form = any(public.editable_forms()) and public.can(form))
-  with check (public.my_role()::text = 'manager' and deleted_at is null and form = any(public.editable_forms()) and public.can(form));
+create policy r_edit on public.records for update using (public.my_role()::text = 'manager' and deleted_at is null and form = any(public.editable_forms()) and form = any(public.my_wide()))
+  with check (public.my_role()::text = 'manager' and deleted_at is null and form = any(public.editable_forms()) and form = any(public.my_wide()));
 drop policy if exists tx_role on public.transactions;
-create policy tx_role on public.transactions as restrictive for all using ((select public.can('Entries'))) with check ((select public.can('Entries')));
+drop policy if exists tx_see on public.transactions;
+create policy tx_see on public.transactions for select using ((select public.my_role()::text) = 'owner' or ((select public.can('Entries')) and ('Entries' = any((select public.my_wide())::text[]) or
+  (deleted_at is null and (created_by = auth.uid() or (kind = 'income' and entry_date >= date_trunc('month', current_date)))))));
+drop policy if exists tx_add on public.transactions;
+create policy tx_add on public.transactions for insert with check (created_by = auth.uid() and deleted_at is null and (pg_trigger_depth() > 0 or source_record is null) and public.can('Entries'));
+drop policy if exists tx_edit on public.transactions;
+create policy tx_edit on public.transactions for update using (public.my_role()::text = 'owner' or (public.can('Entries') and ('Entries' = any(public.my_wide()) or (created_by = auth.uid() and deleted_at is null))));
 drop policy if exists c_see on public.corrections;
 create policy c_see on public.corrections for select using (requested_by = auth.uid() or (public.my_role()::text in ('owner','manager') and public.can('Approvals')));
 drop policy if exists a_see on public.audit_log;

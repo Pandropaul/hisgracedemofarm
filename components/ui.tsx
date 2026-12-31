@@ -1,7 +1,7 @@
 "use client";
 import { useAdder } from "./Adder";
 import { isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-export type Me = { id: string; full_name: string; role: "owner" | "manager" | "storekeeper" | "staff"; active: boolean; job_title?: string | null; assigned?: string[]; role_id?: string | null; allow?: string[] | null; role_name?: string };
+export type Me = { id: string; full_name: string; role: "owner" | "manager" | "storekeeper" | "staff"; active: boolean; job_title?: string | null; assigned?: string[]; role_ids?: string[]; allow?: string[] | null; wide?: string[] | null };
 export const isBoss = (m: Me) => m.role === "owner" || m.role === "manager";
 export type Dept = { id: number; name: string };
 export type Product = { id: number; name: string; unit: string; unit_price: number; department_id: number; category?: string | null; cost_price?: number | null; code?: string | null; description?: string | null; active?: boolean };

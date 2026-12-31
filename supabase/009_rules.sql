@@ -58,13 +58,18 @@ create trigger t_audit after insert or update or delete on public.corrections fo
 
 -- ---------- helpers ----------
 create or replace function public.rules_version() returns int language sql immutable as $$ select 9 $$;
-alter table public.profiles add column if not exists role_id uuid;
+alter table public.profiles add column if not exists role_ids uuid[] not null default '{}';
 create table if not exists public.roles (id uuid primary key default gen_random_uuid(), name text not null, base text not null check (base in ('staff','storekeeper','manager')), allow text[] not null default '{}',
   created_at timestamptz not null default now(), created_by uuid default auth.uid());
 alter table public.roles enable row level security;
--- what a custom role may open; null for the four built-in roles
-create or replace function public.my_allow() returns text[] language sql stable security definer set search_path = public as $$ select r.allow from profiles p join roles r on r.id = p.role_id where p.id = auth.uid() and p.active $$;
-create or replace function public.can(what text) returns boolean language sql stable security definer set search_path = public as $$ select my_role() is not null and (my_allow() is null or what = any(my_allow())) $$;
+-- everything this person's roles let them open, added together
+create or replace function public.my_allow() returns text[] language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(distinct x), '{}') from profiles p join roles r on r.id = any(p.role_ids) cross join unnest(r.allow) x where p.id = auth.uid() and p.active $$;
+-- the part of it where they see everyone's records, not only their own
+create or replace function public.my_wide() returns text[] language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(distinct x), '{}') from profiles p join roles r on r.id = any(p.role_ids) cross join unnest(r.allow) x where p.id = auth.uid() and p.active
+    and (r.base = 'manager' or (r.base = 'storekeeper' and x in ('Stock in','Stock out','Stock request','Supplier'))) $$;
+create or replace function public.can(what text) returns boolean language sql stable security definer set search_path = public as $$ select coalesce(my_role()::text = 'owner' or (my_role() is not null and what = any(my_allow())), false) $$;
 -- sign-ins made for an AI assistant carry a client_id
 create or replace function public.via_ai() returns boolean language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb ? 'client_id' $$;
 create or replace function public.farm_today() returns date language sql stable as $$ select (now() at time zone 'Africa/Kampala')::date $$;
@@ -95,7 +100,7 @@ begin
   if b is null then perform fail(field, format('There is no poultry batch called %s', code)); end if;
   if flag() <> 'correct' and stage_of('Broiler batch', b) in ('Planned','Closed') then perform fail(field, format('Batch %s is %s, so nothing can be recorded on it', b->>'Batch code', lower(stage_of('Broiler batch', b)))); end if;
   if on_date < day(b,'Date placed') then perform fail(date_field, format('Batch %s was placed on %s. Choose that day or later', b->>'Batch code', b->>'Date placed')); end if;
-  if my_role()::text = 'staff' then select assigned into mine from profiles where id = auth.uid();
+  if my_role()::text in ('staff','storekeeper') then select assigned into mine from profiles where id = auth.uid();
     if cardinality(mine) > 0 and not exists (select 1 from unnest(mine) h where same(h, b->>'Poultry house')) then perform fail(field, format('Batch %s is not in a house assigned to you', b->>'Batch code')); end if; end if;
   return b;
 end $$;
@@ -218,7 +223,7 @@ begin
       select min(day(data,'Expiry date')) into x from records where form = 'Stock in' and deleted_at is null and same(data->>'Item', d->>'Item') and same(coalesce(data->>'Lot number',''), coalesce(d->>'Lot number',''));
       if x < dt then perform fail('Lot number', format('This lot expired on %s. It can only be written off', x)); end if;
     end if;
-    if r = 'storekeeper' and d->>'Purpose' is distinct from 'Write off' and not d ? 'Request' and fl = '' then perform fail('Item', 'Issue stock from an approved request'); end if;
+    if r in ('staff','storekeeper') and d->>'Purpose' is distinct from 'Write off' and not d ? 'Request' and fl = '' then perform fail('Item', 'Issue stock from an approved request'); end if;
     if d ? 'Request' and tg_op = 'INSERT' then
       select data into b from records where id = (d->>'Request')::uuid and form = 'Stock request' and deleted_at is null;
       if b->>'Status' is distinct from 'Approved' then raise exception 'That request is not approved, or was already issued'; end if;
@@ -245,7 +250,7 @@ begin
   if new.form = 'Batch activity' then
     k := d->>'Activity';
     if k not in ('Chicks','Feed','Medicine','Other cost','Death','Cull','Sale','Weighing') then perform fail('Activity', 'Choose an activity'); end if;
-    if r = 'staff' and (k in ('Chicks','Other cost','Sale') or num(d,'Amount') > 0) then perform fail('Activity', 'Staff record deaths, culls, feed, weights and medicine. Ask a manager to enter money'); end if;
+    if r in ('staff','storekeeper') and (k in ('Chicks','Other cost','Sale') or num(d,'Amount') > 0) then perform fail('Activity', 'Staff record deaths, culls, feed, weights and medicine. Ask a manager to enter money'); end if;
     b := check_batch(d->>'Batch code', dt, 'Batch code', 'Date'); d := d || jsonb_build_object('Batch code', b->>'Batch code');
     if k in ('Death','Cull','Sale') then
       if num(d,'Birds') <= 0 then perform fail('Birds', 'Enter the number of birds'); end if;
@@ -398,7 +403,7 @@ begin
     ch := (new.entry_date,new.kind,new.product_id,new.department_id,new.quantity,new.unit_price,new.amount,new.category,new.payment_method,new.description,new.batch,new.birds,new.block,new.overhead) is distinct from
           (old.entry_date,old.kind,old.product_id,old.department_id,old.quantity,old.unit_price,old.amount,old.category,old.payment_method,old.description,old.batch,old.birds,old.block,old.overhead);
     if not ch then
-      if r in ('manager','staff') and not nested and fl = '' then new.status := old.status; new.decided_by := old.decided_by; new.decided_at := old.decided_at; end if;
+      if r in ('manager','staff','storekeeper') and not nested and fl = '' then new.status := old.status; new.decided_by := old.decided_by; new.decided_at := old.decided_at; end if;
       return new;
     end if;
     if not nested and fl = '' and r <> 'owner' then
@@ -426,7 +431,7 @@ begin
     if coalesce(trim(new.batch),'') = '' and coalesce(trim(new.block),'') = '' then new.overhead := true; else new.overhead := false; end if;
   end if;
   if fl = 'correct' and not nested then new.status := old.status;
-  elsif r in ('manager','staff') then
+  elsif r in ('manager','staff','storekeeper') then
     if new.kind = 'expense' then new.status := 'pending';
     elsif tg_op = 'INSERT' then new.status := case when new.entry_date < farm_today() - back then 'pending' else 'approved' end; else new.status := old.status; end if;
     new.decided_by := null; new.decided_at := null;
@@ -541,7 +546,7 @@ create or replace function public.pick_lists() returns jsonb language sql stable
                trim(case form when 'Stock in' then data->>'Item' when 'Staff register' then data->>'Full name' when 'Customers & debts' then data->>'Buyer name' when 'Supplier' then data->>'Supplier name' when 'Asset register' then data->>'Description' when 'Animal register' then data->>'Tag number' when 'Poultry house' then data->>'House name' when 'Plot' then data->>'Plot name' when 'Broiler batch' then data->>'Batch code' end) x
         from records where deleted_at is null and coalesce(data->>'Status','') <> 'Exited'
         union all select case when deleted_at is not null then 'batchused' when stage_of(form, data) = 'Closed' then 'batchclosed' else 'batchcode' end, trim(data->>'Batch code') from records where form = 'Broiler batch' and (deleted_at is not null or stage_of(form, data) <> 'Planned')
-          and (my_role()::text <> 'staff' or not exists (select 1 from profiles p where p.id = auth.uid() and cardinality(p.assigned) > 0 and not exists (select 1 from unnest(p.assigned) h where same(h, data->>'Poultry house'))))) s
+          and (my_role()::text in ('owner','manager') or not exists (select 1 from profiles p where p.id = auth.uid() and cardinality(p.assigned) > 0 and not exists (select 1 from unnest(p.assigned) h where same(h, data->>'Poultry house'))))) s
       where k is not null and x <> '' group by k) g) end $$;
 
 -- ---------- who can do what ----------

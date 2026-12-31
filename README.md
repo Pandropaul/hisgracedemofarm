@@ -12,7 +12,7 @@ Needs Node.js 22.6 or newer. Open this folder in Visual Studio Code (or Visual S
     npm run build
 
 ## Database (Supabase SQL Editor)
-- Existing His Grace project: run only the files you have not run yet, in order (`004_app_v1.sql`, then `005_app_v2.sql`, `006_lists.sql`, `007_poultry.sql`, `008_animals.sql`, then `hisgrace_update_4.sql`, which is 009 and 010 together).
+- Existing His Grace project: run only the files you have not run yet, in order (`004_app_v1.sql`, then `005_app_v2.sql`, `006_lists.sql`, `007_poultry.sql`, `008_animals.sql`, then `hisgrace_update_5.sql`, which is 009 and 010 together).
 - Brand new project: run 001 to 010 in order, then make yourself owner:
   `update profiles set role='owner', active=true where id=(select id from auth.users where email='YOU');`
 
@@ -26,7 +26,7 @@ environment variable `SUPABASE_SERVICE_ROLE_KEY` and redeploy. Never commit that
 - storekeeper: receives stock, issues approved requests, suppliers
 - staff (attendant): daily poultry, crop and health logs, stock requests, sales; can be limited to some poultry houses
 
-- custom roles: made by the owner under Users; `lib/access.ts` lists what can be ticked, the database enforces it
+- every role except Owner can be changed by the owner under Users, and one person can hold several (they add up); `lib/access.ts` lists what can be ticked, the database enforces it
 
 ## Trash, import and AI
 - Deleting goes through `move_to_trash()`; the owner chooses whether related records go too, and restores under Trash. Nothing is erased for good.

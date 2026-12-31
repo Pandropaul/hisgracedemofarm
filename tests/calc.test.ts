@@ -92,7 +92,7 @@ test("birth dates: past for old births, future for expected ones", () => {
   assert.ok(visible("Animal register", f("Last birth"), v)); assert.ok(needed("Stock in", { name: "Lot number", type: "text" }, { Category: "Pesticides" }));
 });
 import { check, columns, ENTRIES, isBlank, ORDER, PRODUCTS, readDate, readNumber, starting, type Ctx } from "../lib/bulk.ts";
-import { can, canForm, canTab } from "../lib/access.ts";
+import { can, canForm, canTab, combine, runs } from "../lib/access.ts";
 import { describe, story, type Log } from "../lib/audit.ts";
 import { AUTO, csv, ID, match, toRows } from "../lib/sheets.ts";
 const ctx: Ctx = { depts: [{ id: 1, name: "Poultry" }, { id: 2, name: "Cattle" }, { id: 3, name: "Coffee Plantation" }], products: [{ id: 7, name: "Eggs", unit: "tray", unit_price: 12000, department_id: 1 }, { id: 8, name: "Milk", unit: "litre", unit_price: 0, department_id: 2 }] };
@@ -117,6 +117,10 @@ test("import finds sheets and headings, and exported rows come back the same", (
 test("custom roles open only what was ticked", () => {
   const clerk = { role: "manager", allow: ["Salaries & wages", "Entries"] }, milk = { role: "staff", allow: ["Production record"] }; assert.ok(canForm(clerk, "Salaries & wages") && !canForm(clerk, "Task") && canTab(clerk, "Payroll") && !canTab(clerk, "Poultry") && canTab(clerk, "Entries") && !canTab(clerk, "Users") && !canTab(clerk, "Trash") && !can(clerk, "Audit"));
   assert.ok(canTab(milk, "Livestock & plants") && !canTab(milk, "Entries") && !canTab(milk, "Import & export")); const old = (role: string) => ["Dashboard", "Entries", "Reports", "Approvals", "Audit", "Users", "Payroll", "Poultry", "Password"].filter(t => canTab({ role }, t)); assert.deepEqual(old("manager"), ["Dashboard", "Entries", "Approvals", "Audit", "Payroll", "Poultry", "Password"]); assert.deepEqual(old("staff"), ["Entries", "Poultry", "Password"]); assert.equal(old("owner").length, 9);
+});
+test("several roles add up without widening each other", () => {
+  const both = { role: "manager", ...combine([{ base: "manager", allow: ["Salaries & wages"] }, { base: "staff", allow: ["Production record"] }, { base: "storekeeper", allow: ["Stock in", "Task"] }]) };
+  assert.deepEqual(both.wide, ["Salaries & wages", "Stock in"]); assert.ok(canForm(both, "Production record") && canForm(both, "Task") && runs(both, "Salaries & wages") && !runs(both, "Production record") && !canForm(both, "Budget"));
 });
 test("the audit trail reads as sentences", () => {
   const N = { people: { a: "Ann" }, depts: { "1": "Poultry" }, products: { "7": "Eggs" }, roles: {} }, l = (x: Partial<Log>): Log => ({ id: 1, at: "t", user_id: "a", action: "UPDATE", table_name: "records", old_data: null, new_data: null, ...x }), says = (x: Partial<Log>) => describe(l(x), N)?.text;

@@ -21,7 +21,7 @@ import Users from "@/components/Users";
 import Trash from "@/components/Trash";
 import Transfer from "@/components/Transfer";
 import AiAccess from "@/components/AiAccess";
-import { can, canTab } from "@/lib/access";
+import { can, canTab, combine, type Role } from "@/lib/access";
 import type { Dept, Me, Product, Settings } from "@/components/ui";
 const ICONS: Record<string, string> = { Dashboard: "🏡", Entries: "💰", "Tasks & harvest": "📋", Poultry: "🐔", "Livestock & plants": "🐄", "Animal health": "🐐", "Stock & transfers": "🌽", Assets: "🚜", Payroll: "💵", "Customers & registers": "📒", Documents: "🧾", Weather: "⛅", Reports: "📊", Approvals: "✅", "Import & export": "🔁", Trash: "🗑️", Prices: "🏷️", Users: "👥", Audit: "🔍", Settings: "⚙️", Password: "🔑" };
 export default function Page() {
@@ -43,11 +43,11 @@ export default function Page() {
     if (idleFor() > (cached<Settings>("settings")?.idle ?? 5) * 60000) return leave("TIMED OUT", TIMED);
     const r = await db.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
     let profile: Me | null = r.data ?? (r.error ? cached<Me>("me") : null);
-    if (r.data?.role_id) { const x = await db.from("roles").select("name,allow").eq("id", r.data.role_id).maybeSingle(); profile = { ...r.data, allow: x.data?.allow ?? [], role_name: x.data?.name } as Me; }
+    if (r.data?.role_ids && r.data.role !== "owner") { const x = await db.from("roles").select("base,allow").in("id", r.data.role_ids); profile = { ...r.data, ...combine((x.data ?? []) as Role[]) } as Me; }
     if (!profile?.active || profile.id !== session.user.id) {
       await db.auth.signOut(); setNotice(r.error ? "Could not read your account: " + r.error.message : "Account not active. Ask the owner."); return setState("out");
     }
-    cached("me", profile); setMe(profile); await reload(); setNotice(""); setState("in"); if (navigator.onLine) db.rpc("rules_version").then(r => setOldDb(r.error?.code === "PGRST202" || (!r.error && r.data < 10)));
+    cached("me", profile); setMe(profile); await reload(); setNotice(""); setState("in"); if (navigator.onLine) db.rpc("rules_version").then(r => setOldDb(r.error?.code === "PGRST202" || (!r.error && r.data < 11)));
   };
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -80,7 +80,7 @@ export default function Page() {
         </div>
         <header className="mx-auto mb-5 w-fit rounded-3xl bg-white/85 px-6 py-3 text-center text-2xl font-extrabold text-green-900 shadow-lg backdrop-blur md:text-4xl print:hidden">{settings.name || "HIS GRACE NSASA DEMO FARM"}</header>
         <h2 className="mb-3 w-fit rounded-full bg-white/85 px-4 py-1 text-xl font-bold text-green-900 print:hidden">{view}</h2>
-        {oldDb && <p role="alert" className="mb-3 rounded-xl bg-red-100 px-4 py-3 font-medium text-red-900">The database is behind this version of the app, so saving may fail. The owner must run hisgrace_update_4.sql in Supabase, then reload.</p>}
+        {oldDb && <p role="alert" className="mb-3 rounded-xl bg-red-100 px-4 py-3 font-medium text-red-900">The database is behind this version of the app, so saving may fail. The owner must run hisgrace_update_5.sql in Supabase, then reload.</p>}
         {view === "Dashboard" && <Dashboard depts={depts} go={go} place={place} />}
         {view === "Entries" && <Entries me={me} depts={depts} products={products} reload={reload} onReceipt={x => { setTab("Documents"); setSale(x); scrollTo(0, 0); }} />}
         {PAGES[view] && <Registers key={view} page={view} me={me} depts={depts} products={products} />}

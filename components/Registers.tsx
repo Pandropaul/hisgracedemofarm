@@ -8,21 +8,21 @@ import { recordName } from "@/lib/audit";
 import { feedWarning } from "@/lib/advice";
 import { attach, openFile } from "@/lib/files";
 import { askedText, askFix } from "@/lib/fix";
-import { can, canForm } from "@/lib/access";
+import { can, canForm, runs } from "@/lib/access";
 import Tools from "./Tools";
 import DeleteDialog, { ReasonDialog } from "./DeleteDialog";
 import DocPicker from "./DocPicker";
 import AnimalCard from "./AnimalCard";
 import { useAdder } from "./Adder";
 import RecordFields, { fieldOptions, money } from "./RecordFields";
-import { Act, Acts, Badge, isBoss, btn, ghost, DateInput, input, Card, Field, Modal, Table, useAction, type Dept, type Me, type Product } from "./ui";
+import { Act, Acts, Badge, btn, ghost, DateInput, input, Card, Field, Modal, Table, useAction, type Dept, type Me, type Product } from "./ui";
 const PHOTOS = ["Broiler batch", "Batch activity", "Stock in", "Stock out", "Health record", "Crop production"];
 type Row = Rec & { created_by?: string; documents?: { storage_path: string }[] };
 export default function Registers({ page, me, depts, products }: { page: string; me: Me; depts: Dept[]; products: Product[] }) {
   const forms = Object.keys(PAGES[page]).filter(f => canForm(me, f));
   const [form, setForm] = useState(forms[0]), [recs, setRecs] = useState<Row[]>([]), [tx, setTx] = useState<Tx[]>([]), [v, setV] = useState<Record<string, string>>({}), [extra, setExtra] = useState(["", ""]), [picks, setPicks] = useState<Picks>({}), [edit, setEdit] = useState<Rec | null>(null), [look, setLook] = useState<Rec | null>(null), [doc, setDoc] = useState<File | null>(null), [reason, setReason] = useState(""), [asked, setAsked] = useState<string[]>([]), [rid, setRid] = useState(() => crypto.randomUUID()), [request, setRequest] = useState<Row | null>(null), [removing, setRemoving] = useState<Row | null>(null), [asking, setAsking] = useState<Row | null>(null), [moving, setMoving] = useState<{ r: Row; to: string; date: string } | null>(null);
   const { busy, run, setMsg, note, errors } = useAction();
-  const boss = isBoss(me), head: F[] = PAGES[page][form], now = (f: string) => v[f] ?? (f === "Date" ? today() : f === "Stage" ? (form === "Broiler batch" ? "Active" : "Planted") : "");
+  const boss = runs(me, form), head: F[] = PAGES[page][form], now = (f: string) => v[f] ?? (f === "Date" ? today() : f === "Stage" ? (form === "Broiler batch" ? "Active" : "Planted") : "");
   const spec: F[] = head.filter(f => visible(form, f, v) && !(f.name === "Stage" && edit) && !(f.name === "Amount" && form === "Batch activity" && !boss)), cols = head.filter(f => !(form === "Animal register" && /^(Earlier|Castrated|Last birth)/.test(f.name)) && f.name !== "Stage");
   const fixing = !!edit && !EDITABLE.includes(form);
   const load = async () => { setRecs(await all<Row>("records", "*,documents(storage_path)").catch(() => all<Row>("records"))); setPicks(await loadPicks()); const { data } = await db.from("corrections").select("target_id").eq("status", "pending"); setAsked((data ?? []).map(c => c.target_id)); if (boss && (page === "Poultry" || page === "Tasks & harvest")) setTx(await all<Tx>("transactions")); };
@@ -73,7 +73,7 @@ export default function Registers({ page, me, depts, products }: { page: string;
   const mine = recs.filter(r => r.form === form).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   const calc: Record<string, [string, (r: Rec) => string | number][]> = { "Salaries & wages": [["Net pay", r => ugx(netPay(r.data))]], "Asset register": [["Value today", r => ugx(assetValue(r.data))]], "Customers & debts": [["Balance", r => ugx(n(r.data.Invoiced) - n(r.data.Paid))]], "Liability": [["Balance", r => ugx(n(r.data["Original amount"]) - n(r.data.Repaid))]], "Staff register": [["Age", r => age(r.data["Date of birth"])]], "Animal register": [["Age (years)", r => age(r.data["Date of birth"])], ...([["Times given birth", "births"], ["Young produced", "young"], ["Male young", "male"], ["Female young", "female"]] as const).map(([h, k]): [string, (r: Rec) => string | number] => [h, r => r.data.Sex === "Female" ? breeding(recs, r.data)[k] : ""])] };
   if (STAGES[form]) calc[form] = [["Stage", r => stageOf(form, r.data)]];
-  const c = calc[form] ?? [], canEdit = boss && EDITABLE.includes(form), canAdd = boss || form !== "Task" || !!me.allow, bird = form === "Batch activity" || form === "Stock out" ? batches(recs, tx).find(b => b.code === (v["Batch code"] ?? v.Batch)) : undefined, feed = form === "Stock out" ? v.Item ?? "" : v["Feed type"] ?? "", warn = bird && feed ? feedWarning(bird.bird, bird.age, feed) : "", lot = form === "Stock out" && v["Lot number"] ? lots(recs, v.Item ?? "").find(l => l.lot === v["Lot number"]) : undefined, unit = form === "Stock out" || form === "Stock request" ? stock(recs).find(x => x.item === v.Item)?.unit : "";
+  const c = calc[form] ?? [], canEdit = boss && EDITABLE.includes(form), canAdd = boss || form !== "Task", bird = form === "Batch activity" || form === "Stock out" ? batches(recs, tx).find(b => b.code === (v["Batch code"] ?? v.Batch)) : undefined, feed = form === "Stock out" ? v.Item ?? "" : v["Feed type"] ?? "", warn = bird && feed ? feedWarning(bird.bird, bird.age, feed) : "", lot = form === "Stock out" && v["Lot number"] ? lots(recs, v.Item ?? "").find(l => l.lot === v["Lot number"]) : undefined, unit = form === "Stock out" || form === "Stock request" ? stock(recs).find(x => x.item === v.Item)?.unit : "";
   return (<>
     <div className="mb-3 flex flex-wrap gap-2">{forms.map(f => <button key={f} onClick={() => { setForm(f); reset(); setMsg(""); }} className={f === form ? "rounded-full bg-yellow-300 px-4 py-2 font-semibold" : ghost}>{named(f)}</button>)}</div>
     {note}
