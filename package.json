@@ -13,12 +13,16 @@
     "node": ">=22.6"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@supabase/supabase-js": "^2.121.0",
     "jspdf": "^4.2.1",
     "next": "^16.5.3",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "read-excel-file": "^9.3.34",
+    "write-excel-file": "^4.1.24",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",

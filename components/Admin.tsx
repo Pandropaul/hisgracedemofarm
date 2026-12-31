@@ -4,7 +4,10 @@ import { db, must } from "@/lib/supabase";
 import { ugx, type Tx } from "@/lib/calc";
 import { named } from "@/lib/forms";
 import ProductForm from "./ProductForm";
-import { Badge, Box, btn, Combo, ghost, input, Card, Field, Modal, Table, useAction, type Dept, type Me, type Product } from "./ui";
+import Tools from "./Tools";
+import { PRODUCTS } from "@/lib/bulk";
+import { story, type Line, type Log, type Names } from "@/lib/audit";
+import { Act, Acts, Badge, btn, ghost, input, Card, Modal, Table, useAction, type Dept, type Me, type Product } from "./ui";
 type Fix = { id: string; target: "records" | "transactions"; target_id: string; action: string; new_data: Record<string, unknown> | null; reason: string; requested_by: string };
 /** corrections to saved logs, and requests for stock: managers and the owner */
 export function Corrections({ me }: { me: Me }) {
@@ -22,8 +25,8 @@ export function Corrections({ me }: { me: Me }) {
   const show = (v: unknown) => v == null || v === "" ? "blank" : String(v), skip = ["Stage", "Status", "Request", "Entered as", "Number", "Closed on", "Harvested on"];
   const diff = (x: Fix & { old: Record<string, unknown> }) => x.action === "remove" ? <b>Remove this record</b> : <ul>{[...new Set([...Object.keys(x.new_data ?? {}), ...(x.target === "records" ? Object.keys(x.old) : [])])].filter(k => !skip.includes(k) && show(x.old[k]) !== show(x.new_data?.[k])).map(k => <li key={k}>{named(k)}: <s className="text-slate-500">{show(x.old[k])}</s> → <b>{show(x.new_data?.[k])}</b></li>)}</ul>;
   return <>{note}<Card title={`Corrections waiting (${list.length})`}><Table empty="No corrections are waiting." head={["Asked by", "Record", "Change", "Reason", "Actions"]} rows={list.map(x => [who[x.requested_by], x.what, diff(x), x.reason,
-    x.target === "transactions" && me.role !== "owner" ? "The owner decides" : x.requested_by === me.id && me.role !== "owner" ? "Someone else must decide" : <div key="d" className="flex gap-1"><button className={btn} disabled={busy} onClick={() => decide(x, true)}>Approve</button><button className={ghost} disabled={busy} onClick={() => decide(x, false)}>Reject</button></div>])} /></Card>
-    <Card title={`Stock requests (${reqs.length})`}><Table empty="No stock requests are waiting." head={["Asked by", "Item", "Quantity", "For", "Reason", "Actions"]} rows={reqs.map(r => [who[r.created_by], r.data.Item, r.data.Quantity, `${r.data.Department} ${r.data.Batch ?? r.data.Block ?? "(shared)"}`, r.data["Reason for request"], <div key="d" className="flex gap-1"><button className={btn} disabled={busy} onClick={() => stock(r.id, true)}>Approve</button><button className={ghost} disabled={busy} onClick={() => stock(r.id, false)}>Reject</button></div>])} /></Card></>;
+    x.target === "transactions" && me.role !== "owner" ? "The owner decides" : x.requested_by === me.id && me.role !== "owner" ? "Someone else must decide" : <Acts key="d"><Act icon="yes" tone="green" label="Approve" disabled={busy} onClick={() => decide(x, true)} /><Act icon="no" tone="red" label="Reject" disabled={busy} onClick={() => decide(x, false)} /></Acts>])} /></Card>
+    <Card title={`Stock requests (${reqs.length})`}><Table empty="No stock requests are waiting." head={["Asked by", "Item", "Quantity", "For", "Reason", "Actions"]} rows={reqs.map(r => [who[r.created_by], r.data.Item, r.data.Quantity, `${r.data.Department} ${r.data.Batch ?? r.data.Block ?? "(shared)"}`, r.data["Reason for request"], <Acts key="d"><Act icon="yes" tone="green" label="Approve" disabled={busy} onClick={() => stock(r.id, true)} /><Act icon="no" tone="red" label="Reject" disabled={busy} onClick={() => stock(r.id, false)} /></Acts>])} /></Card></>;
 }
 export function Approvals({ depts }: { depts: Dept[] }) {
   type Req = { id: number; reason: string; transactions: { entry_date: string; amount: number; description: string | null } };
@@ -39,50 +42,25 @@ export function Approvals({ depts }: { depts: Dept[] }) {
   const expense = (x: Exp, approve: boolean) => { if (!approve && x.source_record && !confirm("This came from payroll or a broiler batch. Rejecting it also removes that record. Continue?")) return; run(async () => { await must(db.rpc("decide_expense", { entry: x.id, approve })); await load(); }, approve ? "Entry approved." : "Entry rejected."); };
   const open = (path: string) => { const w = window.open("", "_blank"); run(async () => { const d = await must(db.storage.from("documents").createSignedUrl(path, 60)); if (w && d) w.location.href = d.signedUrl; }, ""); };
   return <>{note}<Card title={`Money entries waiting (${exp.length})`}><Table empty="No entries are waiting." head={["Date", "Type", "Entered by", "Item", "Category", "Department", "Amount", "Actions"]} rows={exp.map(x => [x.entry_date, x.kind === "income" ? "Income (backdated)" : "Expense", who[x.created_by], x.description, x.category, depts.find(d => d.id === x.department_id)?.name, ugx(Number(x.amount)),
-    <div key="d" className="flex flex-wrap gap-1"><button className={btn} disabled={busy} onClick={() => expense(x, true)}>Approve</button><button className={ghost} disabled={busy} onClick={() => expense(x, false)}>Reject</button>{x.documents.map((d, i) => <button key={i} className={ghost} onClick={() => open(d.storage_path)}>File {i + 1}</button>)}</div>])} /></Card>
+    <Acts key="d"><Act icon="yes" tone="green" label="Approve" disabled={busy} onClick={() => expense(x, true)} /><Act icon="no" tone="red" label="Reject" disabled={busy} onClick={() => expense(x, false)} />{x.documents.map((d, i) => <Act key={i} icon="file" label={`File ${i + 1}`} onClick={() => open(d.storage_path)} />)}</Acts>])} /></Card>
     <Card title={`Delete requests (${list.length})`}><Table empty="No requests waiting." head={["Entry", "Reason", "Actions"]} rows={list.map(r => [`${r.transactions.entry_date} ${ugx(Number(r.transactions.amount))} ${r.transactions.description ?? ""}`, r.reason,
-    <div key="d" className="flex gap-1"><button className={btn} disabled={busy} onClick={() => decide(r.id, true)}>Approve</button><button className={ghost} disabled={busy} onClick={() => decide(r.id, false)}>Reject</button></div>])} /></Card></>;
+    <Acts key="d"><Act icon="yes" tone="green" label="Approve" disabled={busy} onClick={() => decide(r.id, true)} /><Act icon="no" tone="red" label="Reject" disabled={busy} onClick={() => decide(r.id, false)} /></Acts>])} /></Card></>;
 }
-export function Prices({ depts, products, reload }: { depts: Dept[]; products: Product[]; reload: () => Promise<void> }) {
+export function Prices({ me, depts, products, reload }: { me: Me; depts: Dept[]; products: Product[]; reload: () => Promise<void> }) {
   const [edit, setEdit] = useState<Partial<Product> | null>(null), [saved, setSaved] = useState("");
   return <>{saved && <p role="status" className="mb-3 rounded-xl bg-yellow-100 px-3 py-2 text-sm">{saved}</p>}
-    <Card title="Products and prices" action={<button className={btn} onClick={() => setEdit({})}>＋ Add product</button>}><Table head={["Product", "Category", "Department", "Unit", "Selling price", "Cost price", "Margin", "Code", "Status", "Actions"]} rows={products.map(p => { const s = Number(p.unit_price), c = Number(p.cost_price ?? 0);
-      return [p.name, p.category, depts.find(d => d.id === p.department_id)?.name, p.unit, s ? ugx(s) : <Badge key="n" tone="red">Price not set</Badge>, c ? ugx(c) : "", s && c ? ugx(s - c) : "", p.code, p.active === false ? "Off sale" : "On sale", <button key="e" className={ghost} onClick={() => setEdit(p)}>{s ? "Edit" : "Set price"}</button>]; })} /></Card>
+    <Card title="Products and prices" action={<div className="flex flex-wrap items-center justify-end gap-1"><Tools form={PRODUCTS} me={me} depts={depts} products={products} recs={[]} picks={{}} onDone={reload} /><button className={btn} onClick={() => setEdit({})}>＋ Add product</button></div>}><Table head={["Product", "Category", "Department", "Unit", "Selling price", "Cost price", "Margin", "Code", "Status", "Actions"]} rows={products.map(p => { const s = Number(p.unit_price), c = Number(p.cost_price ?? 0);
+      return [p.name, p.category, depts.find(d => d.id === p.department_id)?.name, p.unit, s ? ugx(s) : <Badge key="n" tone="red">Price not set</Badge>, c ? ugx(c) : "", s && c ? ugx(s - c) : "", p.code, p.active === false ? "Off sale" : "On sale", <Act key="e" icon="edit" label={s ? "Edit" : "Set price"} onClick={() => setEdit(p)} />]; })} /></Card>
     {edit && <Modal title={edit.id ? "Edit product" : "Add a product"} onClose={() => setEdit(null)}><ProductForm depts={depts} products={products} start={edit} onSaved={async name => { await reload(); setEdit(null); setSaved(`${name} saved.`); }} /></Modal>}</>;
 }
-const JOBS: Record<string, Me["role"]> = { "Farm owner": "owner", "Farm manager": "manager", Accountant: "manager", Supervisor: "manager", Cashier: "staff", Storekeeper: "storekeeper", "Veterinary officer": "staff", Agronomist: "staff", "Field worker": "staff", "Poultry attendant": "staff", Herdsman: "staff", Driver: "staff", Intern: "staff" };
-const ACCESS = { staff: "Attendant: daily logs, stock requests, sales", storekeeper: "Storekeeper: receive and issue stock", manager: "Manager: everything except reports, prices and settings", owner: "Owner: everything" };
-export function Users({ me }: { me: Me }) {
-  const empty = { full_name: "", email: "", password: "", role: "staff" as Me["role"], job_title: "" };
-  const [list, setList] = useState<Me[]>([]), [f, setF] = useState(empty), [open, setOpen] = useState(false); const { busy, run, note } = useAction();
-  const load = async () => setList((await must(db.from("profiles").select("*").order("full_name"))) as Me[]);
-  useEffect(() => { run(load, ""); }, []);
-  const create = (e: React.FormEvent) => { e.preventDefault(); run(async () => {
-    const { data } = await db.auth.getSession();
-    const res = await fetch("/api/users", { method: "POST", headers: { Authorization: `Bearer ${data.session?.access_token}`, "Content-Type": "application/json" }, body: JSON.stringify(f) });
-    if (!res.ok) throw new Error((await res.json()).error);
-    setF(empty); setOpen(false); await load(); }, "User added. They can sign in now."); };
-  const update = (id: string, patch: Partial<Me>) => run(async () => { await must(db.from("profiles").update(patch).eq("id", id)); await load(); });
-  const jobs = [...new Set([...Object.keys(JOBS), ...list.map(p => p.job_title ?? "").filter(Boolean)])];
-  return <>{!open && note}<Card title={`Users (${list.length})`} action={<button className={btn} onClick={() => setOpen(true)}>＋ Add new user</button>}><Table head={["Name", "Job", "Access", "Houses", "Status", "Actions"]} rows={list.map(p => [p.full_name, p.job_title,
-      p.id === me.id ? "Owner (you)" : <select key="r" aria-label={`Access for ${p.full_name}`} className={`${input} !w-36`} value={p.role} onChange={e => update(p.id, { role: e.target.value as Me["role"] })}><option value="staff">Attendant</option><option value="storekeeper">Storekeeper</option><option value="manager">Manager</option><option value="owner">Owner</option></select>,
-      p.role === "staff" ? <button key="h" className={ghost} onClick={() => { const x = prompt("Poultry houses this person looks after, separated by commas. Leave blank for all.", (p.assigned ?? []).join(", ")); if (x != null) update(p.id, { assigned: x.split(",").map(h => h.trim()).filter(Boolean) }); }}>{p.assigned?.length ? p.assigned.join(", ") : "All houses"}</button> : "",
-      <Badge key="s" tone={p.active ? "green" : "red"}>{p.active ? "Active" : "Off"}</Badge>, p.id === me.id ? "" : <button key="a" className={ghost} onClick={() => update(p.id, { active: !p.active })}>{p.active ? "Deactivate" : "Activate"}</button>])} /></Card>
-    {open && <Modal title="Add new user" onClose={() => setOpen(false)}>{note}<form onSubmit={create} className="grid gap-3 sm:grid-cols-2">
-      <Field label="Full name *"><input required className={input} value={f.full_name} onChange={e => setF({ ...f, full_name: e.target.value })} /></Field>
-      <Box label="Job *"><Combo kind="role" label="Job" required value={f.job_title} onChange={v => setF({ ...f, job_title: v, role: JOBS[v] ?? f.role })} options={jobs} /></Box>
-      <Field label="Email *"><input required type="email" className={input} value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></Field>
-      <Field label="Temporary password (8+) *"><input required minLength={8} type="password" autoComplete="new-password" className={input} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} /></Field>
-      <div className="sm:col-span-2"><Field label="What they can open *"><select className={input} value={f.role} onChange={e => setF({ ...f, role: e.target.value as Me["role"] })}>{Object.entries(ACCESS).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select></Field></div>
-      <button className={btn} disabled={busy}>Add user</button></form></Modal>}</>;
-}
-export function Audit() {
-  type Log = { id: number; at: string; user_id: string | null; action: string; table_name: string | null; old_data: unknown; new_data: unknown };
-  const [log, setLog] = useState<Log[]>([]), [names, setNames] = useState<Record<string, string>>({}), [limit, setLimit] = useState(100); const { run, note } = useAction();
-  useEffect(() => { run(async () => { setLog((await must(db.from("audit_log").select("*").order("id", { ascending: false }).limit(limit))) as Log[]);
-    setNames(Object.fromEntries(((await must(db.from("profiles").select("id,full_name"))) as { id: string; full_name: string }[]).map(p => [p.id, p.full_name]))); }, ""); }, [limit]);
-  return <>{note}<Card title="Audit trail"><Table head={["When", "Who", "Action", "Details"]} rows={log.map(x => [new Date(x.at).toLocaleString("en-GB", { timeZone: "Africa/Kampala" }), names[x.user_id ?? ""] ?? "system", `${x.action} ${x.table_name ?? ""}`,
-    x.table_name ? <details key="d"><summary>View</summary><pre className="max-w-md whitespace-pre-wrap text-xs">{`Before: ${JSON.stringify(x.old_data)}\nAfter: ${JSON.stringify(x.new_data)}`}</pre></details> : ""])} /><button className={`${ghost} mt-3`} onClick={() => setLimit(limit + 200)}>Show more</button></Card></>;
+export function Audit({ depts, products }: { depts: Dept[]; products: Product[] }) {
+  const [log, setLog] = useState<Log[]>([]), [names, setNames] = useState<Names>(), [limit, setLimit] = useState(200), [open, setOpen] = useState<Line | null>(null); const { run, note } = useAction();
+  useEffect(() => { run(async () => { const pairs = (l: { id: string | number; full_name?: string; name?: string }[] | null) => Object.fromEntries((l ?? []).map(p => [String(p.id), p.full_name ?? p.name ?? ""])), [people, roles] = await Promise.all([db.from("profiles").select("id,full_name"), db.from("roles").select("id,name")]);
+    setNames({ people: pairs(people.data), roles: pairs(roles.data), depts: pairs(depts), products: pairs(products) }); setLog((await must(db.from("audit_log").select("*").order("id", { ascending: false }).limit(limit))) as Log[]); }, ""); }, [limit]);
+  const lines = names ? story(log, names) : [];
+  return <>{note}<Card title="Audit trail"><p className="mb-3 text-sm text-slate-600">What each person did, newest first. Search a name or a word, or filter by person or area.</p><Table head={["When", "Who", "What they did", "Area", "Actions"]} rows={lines.map(x => [new Date(x.at).toLocaleString("en-GB", { timeZone: "Africa/Kampala", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }), x.who, <span key="t">{x.text}{x.via && <> <Badge tone="blue">through an AI assistant</Badge></>}</span>, x.area, x.changes.length ? <Act key="v" icon="view" label="See details" onClick={() => setOpen(x)} /> : ""])} />
+    {log.length >= limit && <button className={`${ghost} mt-3`} onClick={() => setLimit(limit + 500)}>Show older activity</button>}</Card>
+    {open && <Modal title="What changed" onClose={() => setOpen(null)}><p className="mb-1"><b>{open.who}</b>, {new Date(open.at).toLocaleString("en-GB", { timeZone: "Africa/Kampala", dateStyle: "long", timeStyle: "short" })}</p><p className="mb-3">{open.text}</p><table className="w-full text-left text-sm"><thead><tr className="bg-yellow-100">{["", "Before", "After"].map(h => <th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{open.changes.map(([k, a, b], i) => k === "Also" ? <tr key={i} className="border-b border-slate-100"><td className="p-2 align-top font-medium">Also</td><td className="p-2" colSpan={2}>{b}</td></tr> : <tr key={i} className="border-b border-slate-100"><td className="p-2 align-top font-medium">{k}</td><td className="p-2 text-slate-500">{a === "blank" ? "" : a}</td><td className="p-2">{b}</td></tr>)}</tbody></table></Modal>}</>;
 }
 export function Password() {
   const [p, setP] = useState(""); const { busy, run, note } = useAction();

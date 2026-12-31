@@ -10,12 +10,12 @@ export async function POST(req: Request) {
   if (me?.role !== "owner" || !me.active) return fail("Only the owner can create logins.", 403);
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!secret) return fail("Add SUPABASE_SERVICE_ROLE_KEY in Vercel (Settings, Environment Variables), then redeploy.", 500);
-  const { full_name, email, password, role, job_title } = await req.json();
+  const { full_name, email, password, role, job_title, role_id } = await req.json();
   if (!full_name || !email || String(password).length < 8 || !["owner", "manager", "storekeeper", "staff"].includes(role)) return fail("Fill in every field. Password needs 8 or more characters.");
   const admin = createClient(URL_, secret, { auth: { persistSession: false } });
   const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (error) return fail(error.message);
   // updated as the owner, so the audit trail shows who did it
-  const { error: e2 } = await caller.from("profiles").update({ full_name, role, job_title: job_title || null, active: true }).eq("id", data.user.id);
+  const { error: e2 } = await caller.from("profiles").update({ full_name, role, job_title: job_title || null, active: true, ...(role_id ? { role_id } : {}) }).eq("id", data.user.id);
   return e2 ? fail(e2.message) : Response.json({ ok: true });
 }

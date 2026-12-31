@@ -1,4 +1,4 @@
-# His Grace Demo Farm (hisgrace) - version 3
+# His Grace Demo Farm (hisgrace) - version 4
 
 Next.js, React, TypeScript, Tailwind CSS and Supabase.
 
@@ -12,8 +12,8 @@ Needs Node.js 22.6 or newer. Open this folder in Visual Studio Code (or Visual S
     npm run build
 
 ## Database (Supabase SQL Editor)
-- Existing His Grace project: run only the files you have not run yet, in order (`004_app_v1.sql`, then `005_app_v2.sql`, `006_lists.sql`, `007_poultry.sql`, `008_animals.sql`, then `009_rules.sql`).
-- Brand new project: run 001 to 009 in order, then make yourself owner:
+- Existing His Grace project: run only the files you have not run yet, in order (`004_app_v1.sql`, then `005_app_v2.sql`, `006_lists.sql`, `007_poultry.sql`, `008_animals.sql`, then `hisgrace_update_4.sql`, which is 009 and 010 together).
+- Brand new project: run 001 to 010 in order, then make yourself owner:
   `update profiles set role='owner', active=true where id=(select id from auth.users where email='YOU');`
 
 ## Deploy on Vercel
@@ -25,6 +25,13 @@ environment variable `SUPABASE_SERVICE_ROLE_KEY` and redeploy. Never commit that
 - manager: everything except Reports, Prices, Users, Settings; approves corrections to farm logs (not their own) and stock requests
 - storekeeper: receives stock, issues approved requests, suppliers
 - staff (attendant): daily poultry, crop and health logs, stock requests, sales; can be limited to some poultry houses
+
+- custom roles: made by the owner under Users; `lib/access.ts` lists what can be ticked, the database enforces it
+
+## Trash, import and AI
+- Deleting goes through `move_to_trash()`; the owner chooses whether related records go too, and restores under Trash. Nothing is erased for good.
+- `lib/bulk.ts` checks rows for Add many, Excel import and the AI assistant. `lib/sheets.ts` reads and writes the Excel files.
+- MCP server: `/api/mcp`. People sign in through Supabase's OAuth server (Authentication, OAuth Server: on, authorization path `/oauth/consent`, dynamic registration on) and the database limits an assistant to reading and adding. Off until the owner turns it on in Settings.
 
 ## Data rules (enforced in the database, `supabase/009_rules.sql`)
 - Saved logs and approved money entries change only through an approved correction with a reason.

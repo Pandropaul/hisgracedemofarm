@@ -1,14 +1,20 @@
 "use client";
 import { useAdder } from "./Adder";
 import { isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-export type Me = { id: string; full_name: string; role: "owner" | "manager" | "storekeeper" | "staff"; active: boolean; job_title?: string | null; assigned?: string[] };
+export type Me = { id: string; full_name: string; role: "owner" | "manager" | "storekeeper" | "staff"; active: boolean; job_title?: string | null; assigned?: string[]; role_id?: string | null; allow?: string[] | null; role_name?: string };
 export const isBoss = (m: Me) => m.role === "owner" || m.role === "manager";
 export type Dept = { id: number; name: string };
 export type Product = { id: number; name: string; unit: string; unit_price: number; department_id: number; category?: string | null; cost_price?: number | null; code?: string | null; description?: string | null; active?: boolean };
-export type Settings = { name?: string; address?: string; phone?: string; email?: string; tin?: string; footer?: string; logo?: string; background?: string; location?: { name: string; lat: number; lon: number; rain?: number[] }; idle?: number };
+export type Settings = { name?: string; address?: string; phone?: string; email?: string; tin?: string; footer?: string; logo?: string; background?: string; location?: { name: string; lat: number; lon: number; rain?: number[] }; idle?: number; ai?: "off" | "owner" | "managers" | "all" };
 export const input = "w-full rounded-xl border border-green-900/20 bg-white px-3 py-2.5 outline-none focus:ring-4 focus:ring-yellow-300/60 read-only:bg-slate-100";
 export const btn = "rounded-full bg-green-900 px-4 py-2 font-medium text-white transition hover:brightness-110 active:scale-95 disabled:opacity-50";
 export const ghost = "whitespace-nowrap rounded-full border border-green-900/20 bg-white px-3 py-1.5 text-sm text-green-900 hover:bg-yellow-100";
+export const mini = "whitespace-nowrap rounded-full border border-green-900/20 bg-white px-2.5 py-1 text-xs font-medium text-green-900 hover:bg-yellow-100 disabled:opacity-50";
+const ICON = { edit: "M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4", trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5", view: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", yes: "M5 13l4 4L19 7", no: "M6 6l12 12M18 6 6 18", file: "M20 11l-8 8a5 5 0 0 1-7-7l8-8a3.5 3.5 0 0 1 5 5l-8 8a2 2 0 0 1-3-3l7-7", receipt: "M6 3h12v18l-3-2-3 2-3-2-3 2V3ZM9 8h6M9 12h6", next: "M5 12h14M13 6l6 6-6 6", undo: "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3", give: "M12 3v12M7 10l5 5 5-5M4 20h16", key: "M14 10a4 4 0 1 0-4 4l2 0 1 2h2v2h2v2h3v-3l-6-7Z", power: "M12 3v9M6.5 6.5a8 8 0 1 0 11 0" };
+/** a small round button for table rows; its name shows on hover and is read out by screen readers */
+export const Act = ({ icon, label, onClick, tone = "", disabled }: { icon: keyof typeof ICON; label: string; onClick: () => void; tone?: "" | "red" | "green"; disabled?: boolean }) => <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}
+  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition disabled:opacity-40 ${tone === "red" ? "border-red-200 text-red-700 hover:bg-red-100" : tone === "green" ? "border-green-800 bg-green-900 text-white hover:brightness-110" : "border-green-900/20 bg-white text-green-900 hover:bg-yellow-100"}`}><svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={ICON[icon]} /></svg></button>;
+export const Acts = ({ children }: { children: ReactNode }) => <div className="flex w-max items-center gap-1">{children}</div>;
 export const Card = ({ children, title, action }: { children: ReactNode; title?: string; action?: ReactNode }) => (
   <section className="mb-4 rounded-2xl border border-green-900/10 bg-white p-4 shadow-sm">{(title || action) && <div className="mb-3 flex items-center justify-between gap-2"><h3 className="text-lg font-semibold text-green-900">{title}</h3>{action}</div>}{children}</section>);
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -44,9 +50,9 @@ export function DateInput({ value, onChange, min, max, required, was, label }: {
 export const Stat = ({ label, value, tone = "" }: { label: string; value: ReactNode; tone?: "green" | "yellow" | "" }) => (
   <div className={`rounded-2xl p-4 shadow-sm ${tone === "green" ? "bg-green-900 text-white" : tone === "yellow" ? "bg-yellow-300" : "border border-green-900/10 bg-white"}`}><div className="text-sm opacity-80">{label}</div><div className="text-xl font-bold tabular-nums">{value}</div></div>);
 export const Badge = ({ children, tone }: { children: ReactNode; tone: "red" | "amber" | "green" | "blue" }) => <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${{ red: "bg-red-100 text-red-800", amber: "bg-amber-100 text-amber-900", green: "bg-green-100 text-green-900", blue: "bg-blue-100 text-blue-900" }[tone]}`}>{children}</span>;
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onKeyDown={e => e.key === "Escape" && onClose()}>
-    <div className="max-h-[92vh] w-full max-w-2xl overflow-auto rounded-3xl bg-white p-5 shadow-2xl"><div className="mb-3 flex items-center justify-between"><h3 className="text-lg font-bold text-green-900">{title}</h3><button type="button" aria-label="Close" className={ghost} onClick={onClose}>✕</button></div>{children}</div></div>;
+    <div className={`max-h-[92vh] w-full ${wide ? "max-w-[96vw]" : "max-w-2xl"} overflow-auto rounded-3xl bg-white p-5 shadow-2xl`}><div className="mb-3 flex items-center justify-between"><h3 className="text-lg font-bold text-green-900">{title}</h3><button type="button" aria-label="Close" className={ghost} onClick={onClose}>✕</button></div>{children}</div></div>;
 }
 /** A real dropdown: opens a list on click, narrows as you type, and ends with + to add a new choice where it belongs. */
 export function Combo({ value, onChange, options, label, required, strict, kind }: { value: string; onChange: (v: string) => void; options: string[]; label: string; required?: boolean; strict?: boolean; kind?: string }) {

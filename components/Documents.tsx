@@ -7,7 +7,8 @@ import FarmSettings from "./FarmSettings";
 import { lists } from "@/lib/forms";
 import { loadPicks, type Picks } from "@/lib/picks";
 import type { Sale } from "./Entries";
-import { Box, DateInput, btn, Card, Combo, Field, ghost, input, Modal, Table, useAction, type Me, type Product, type Settings } from "./ui";
+import DeleteDialog from "./DeleteDialog";
+import { Act, Acts, Box, DateInput, btn, Card, Combo, Field, ghost, input, Modal, Table, useAction, type Me, type Product, type Settings } from "./ui";
 type Line = { item: string; qty: string; price: string };
 type Doc = { Type: string; Number?: string; Date: string; Customer: string; Phone: string; Email: string; Address: string; Due: string; Method: string; Notes: string; Paid: string; Discount: string; lines: Line[] };
 const start = (Type = "Receipt"): Doc => ({ Type, Date: today(), Customer: "", Phone: "", Email: "", Address: "", Due: "", Method: "Cash", Notes: "", Paid: "", Discount: "", lines: [{ item: "", qty: "1", price: "" }] });
@@ -51,7 +52,7 @@ function Tags({ recs, s }: { recs: Rec[]; s: Settings }) {
     {tags.length > 0 && <div className="paper grid grid-cols-2 gap-3 md:grid-cols-3">{tags.map(t => <div key={t.tag} className="flex break-inside-avoid items-center gap-3 rounded-2xl border-2 border-green-900 bg-yellow-300 p-3"><img src={t.qr} alt={`Code for ${t.tag}`} className="h-20 w-20 bg-white p-1" /><div className="min-w-0"><div className="text-2xl font-extrabold">{t.tag}</div><div>{t.type}</div><div className="text-sm">{t.breed}</div><div className="text-xs">{s.name}</div></div></div>)}</div>}</>;
 }
 export default function Documents({ me, products, settings, reload, sale }: { me: Me; products: Product[]; settings: Settings; reload: () => Promise<void>; sale: Sale | null }) {
-  const [tab, setTab] = useState(sale ? "Receipt" : "Receipt"), [d, setD] = useState<Doc>(sale ? { ...start(), Date: sale.date, lines: [{ item: sale.item, qty: String(sale.quantity), price: String(sale.price) }] } : start()), [recs, setRecs] = useState<Rec[]>([]), [picks, setPicks] = useState<Picks>({}), [view, setView] = useState<Doc | null>(null);
+  const [tab, setTab] = useState(sale ? "Receipt" : "Receipt"), [d, setD] = useState<Doc>(sale ? { ...start(), Date: sale.date, lines: [{ item: sale.item, qty: String(sale.quantity), price: String(sale.price) }] } : start()), [recs, setRecs] = useState<Rec[]>([]), [picks, setPicks] = useState<Picks>({}), [view, setView] = useState<Doc | null>(null), [removing, setRemoving] = useState<Rec | null>(null);
   const { busy, run, setMsg, note } = useAction(), tabs = ["Receipt", "Invoice", "Quotation", "Delivery note", "Animal tags", ...(me.role === "owner" ? ["Logo and details"] : [])];
   const load = async () => { setRecs(await all<Rec>("records")); setPicks(await loadPicks()); }; useEffect(() => { run(load, ""); }, []);
   const set = (k: keyof Doc) => (v: string) => setD(x => ({ ...x, [k]: v })), line = (i: number, patch: Partial<Line>) => setD({ ...d, lines: d.lines.map((l, j) => j === i ? { ...l, ...patch } : l) });
@@ -77,7 +78,8 @@ export default function Documents({ me, products, settings, reload, sale }: { me
       <div className="mt-3"><Field label="Notes"><textarea className={input} rows={2} value={d.Notes} onChange={e => set("Notes")(e.target.value)} /></Field></div>
       <div className="mt-3 flex flex-wrap items-center gap-4"><b className="text-lg">Total: {ugx(t.total)}</b><button className={btn} disabled={busy}>Save {d.Type.toLowerCase()}</button><button type="button" className={ghost} onClick={() => setView(d)}>Preview</button></div>
       <p className="mt-2 text-sm text-slate-500">Documents are papers for the customer. They do not change the accounts, so record the money under Entries.</p></form></Card>
-    <Card title={`Saved ${d.Type.toLowerCase()}s`}><Table head={["Number", "Date", "Customer", "Total", "Actions"]} rows={docs.map(r => [r.data.Number, r.data.Date, r.data.Customer, ugx(n(r.data.Total)), <button key="o" className={ghost} onClick={() => setView(read(r))}>Open, print or share</button>])} /></Card></>}
+    <Card title={`Saved ${d.Type.toLowerCase()}s`}><Table head={["Number", "Date", "Customer", "Total", "Actions"]} rows={docs.map(r => [r.data.Number, r.data.Date, r.data.Customer, ugx(n(r.data.Total)), <Acts key="o"><Act icon="view" label="Open, print or share" onClick={() => setView(read(r))} />{me.role === "owner" && <Act icon="trash" tone="red" label="Delete" onClick={() => setRemoving(r)} />}</Acts>])} /></Card></>}
+    {removing && <DeleteDialog kind="records" id={removing.id} name={`${removing.data.Type} ${removing.data.Number}`} onClose={() => setRemoving(null)} onDone={text => { setRemoving(null); run(load, text); }} />}
     {view && <Modal title={`${view.Type} ${view.Number ?? "(preview)"}`} onClose={() => setView(null)}><div className="mb-3 flex flex-wrap gap-2 print:hidden">{view.Number ? <><button className={btn} onClick={() => print()}>🖨️ Print</button><button className={ghost} onClick={() => run(async () => { const { p, name } = await file(view); p.save(name); }, "")}>⬇ PDF</button><button className={ghost} onClick={() => share(view)}>📤 Share PDF</button>
       <a className={ghost} target="_blank" rel="noopener noreferrer" href={`https://wa.me/${phone(view.Phone)}?text=${encodeURIComponent(summary(view, settings))}`}>💬 WhatsApp</a><a className={ghost} href={`mailto:${encodeURIComponent(view.Email).replace("%40", "@")}?subject=${encodeURIComponent(`${view.Type} ${view.Number} from ${settings.name}`)}&body=${encodeURIComponent(summary(view, settings))}`}>✉️ Email</a></> : <span className="text-sm">Save it first to get a number, print or share.</span>}</div><Paper d={view} s={settings} /></Modal>}
   </>;

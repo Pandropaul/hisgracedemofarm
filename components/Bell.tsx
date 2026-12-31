@@ -2,23 +2,17 @@
 import { useEffect, useRef, useState } from "react";
 import { db } from "@/lib/supabase";
 import { ugx, n } from "@/lib/calc";
-import { isBoss, type Me } from "./ui";
+import { can } from "@/lib/access";
+import { story, type Log } from "@/lib/audit";
+import type { Me } from "./ui";
 type Note = { id: string; at: string; text: string; tab?: string };
-const what: Record<string, string> = { transactions: "entry", records: "record", products: "product", profiles: "user", documents: "document", delete_requests: "delete request", departments: "department", app_settings: "farm details" };
 export default function Bell({ me, go }: { me: Me; go: (t: string) => void }) {
   const [list, setList] = useState<Note[]>([]), [open, setOpen] = useState(false), [seen, setSeen] = useState(""), box = useRef<HTMLDivElement>(null), key = "seen-" + me.id;
   const load = async () => {
-    if (isBoss(me)) {
-      const [log, people] = await Promise.all([db.from("audit_log").select("*").order("id", { ascending: false }).limit(30), db.from("profiles").select("id,full_name")]);
-      const names = Object.fromEntries((people.data ?? []).map(p => [p.id, p.full_name]));
-      setList((log.data ?? []).map(x => { const who = names[x.user_id] ?? "System", d = x.new_data ?? {}, old = x.old_data ?? {}; let text = `${who} ${x.action === "INSERT" ? "added a" : "changed a"} ${what[x.table_name] ?? "record"}`, tab = "Audit";
-        if (!x.table_name) text = `${who} ${x.action === "SIGN IN" ? "signed in" : x.action === "TIMED OUT" ? "was signed out after no activity" : "signed out"}`;
-        else if (x.table_name === "transactions") { tab = "Entries"; text = `${who} ${x.action === "INSERT" ? "added" : d.deleted_at ? "deleted" : d.status !== old.status ? d.status : "changed"} ${d.kind === "income" ? "income" : "expense"} ${ugx(n(d.amount))}${d.description ? ": " + d.description : ""}`; if (d.status === "pending") { text += " (needs owner approval)"; tab = "Approvals"; } }
-        else if (x.table_name === "records") text = `${who} ${x.action === "INSERT" ? "added" : d.deleted_at ? "deleted" : "updated"} ${d.form}`;
-        else if (x.table_name === "corrections") { tab = "Approvals"; text = x.action === "INSERT" ? `${who} asked for a correction: ${d.reason}` : `${who} ${d.status} a correction`; }
-        else if (x.table_name === "delete_requests") { tab = "Approvals"; text = x.action === "INSERT" ? `${who} asked to delete an entry: ${d.reason}` : `${who} ${d.status} a delete request`; }
-        else if (x.table_name === "products") { tab = "Prices"; text = `${who} ${x.action === "INSERT" ? "added" : "updated"} ${d.name}`; }
-        return { id: String(x.id), at: x.at, text, tab }; }));
+    if (can(me, "Audit")) {
+      const [log, people, depts, products, roles] = await Promise.all([db.from("audit_log").select("*").order("id", { ascending: false }).limit(60), db.from("profiles").select("id,full_name"), db.from("departments").select("id,name"), db.from("products").select("id,name"), db.from("roles").select("id,name")]);
+      const pairs = (l: { id: string | number; full_name?: string; name?: string }[] | null) => Object.fromEntries((l ?? []).map(p => [String(p.id), p.full_name ?? p.name ?? ""]));
+      setList(story((log.data ?? []) as Log[], { people: pairs(people.data), depts: pairs(depts.data), products: pairs(products.data), roles: pairs(roles.data) }).slice(0, 30).map(x => ({ id: String(x.id), at: x.at, text: `${x.who}: ${x.text}`, tab: x.tab ?? "Audit" })));
     } else {
       const { data } = await db.from("transactions").select("id,description,amount,status,decided_at").eq("created_by", me.id).not("decided_at", "is", null).order("decided_at", { ascending: false }).limit(20);
       const { data: fixes } = await db.from("corrections").select("id,reason,status,decided_at").eq("requested_by", me.id).not("decided_at", "is", null).order("decided_at", { ascending: false }).limit(20);

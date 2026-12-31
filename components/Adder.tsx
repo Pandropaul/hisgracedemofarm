@@ -4,6 +4,7 @@ import { db, insertOnce, must } from "@/lib/supabase";
 import { n, today, type Rec } from "@/lib/calc";
 import { named, nextBatch, PAGES, sexOf, visible } from "@/lib/forms";
 import { loadPicks, type Picks } from "@/lib/picks";
+import { canForm } from "@/lib/access";
 import ProductForm from "./ProductForm";
 import RecordFields, { fieldOptions } from "./RecordFields";
 import { btn, isBoss, Field, input, Modal, useAction, type Dept, type Me, type Product } from "./ui";
@@ -25,7 +26,7 @@ function RecordAdd({ ask, depts, onSaved }: { ask: Ask; depts: Dept[]; onSaved: 
   const save = (e: React.FormEvent) => { e.preventDefault(); run(async () => {
     const data: Record<string, string | number> = {}; for (const f of spec) { const x = value(f).trim(); if (x) data[f.name] = f.type === "number" ? n(x) : x; }
     await insertOnce("records", { id, form: t.form, data }); onSaved(String(data[t.name])); }); };
-  return <>{note}<p className="mb-3 text-sm text-slate-600">This is saved under <b>{t.page}, {named(t.form)}</b>, then chosen for you.</p><form onSubmit={save} className="grid gap-3 sm:grid-cols-2"><RecordFields errors={errors} form={t.form} spec={spec} value={value} change={(k, x) => setV(o => ({ ...o, [k]: x, ...(k === "Bird type" ? { "Batch code": nextBatch(x, picks.batchall ?? []) } : k === "Animal type" && sexOf(x) ? { Sex: sexOf(x) } : {}) }))} options={f => fieldOptions(f, t.form, depts, picks, [] as Rec[], false, v)} /><div className="flex items-end"><button className={btn} disabled={busy}>Save {t.what}</button></div></form></>;
+  return <>{note}<p className="mb-3 text-sm text-slate-600">This is saved under <b>{t.page}, {named(t.form)}</b>, then chosen for you.</p><form onSubmit={save} className="grid gap-3 sm:grid-cols-2"><RecordFields errors={errors} form={t.form} spec={spec} value={value} change={(k, x) => setV(o => ({ ...o, [k]: x, ...(k === "Bird type" ? { "Batch code": nextBatch(x, [...(picks.batchall ?? []), ...(picks.batchused ?? [])]) } : k === "Animal type" && sexOf(x) ? { Sex: sexOf(x) } : {}) }))} options={f => fieldOptions(f, t.form, depts, picks, [] as Rec[], false, v)} /><div className="flex items-end"><button className={btn} disabled={busy}>Save {t.what}</button></div></form></>;
 }
 function NameAdd({ ask, save }: { ask: Ask; save: (v: string) => Promise<void> }) {
   const [v, setV] = useState(ask.typed), { busy, run, note } = useAction();
@@ -35,7 +36,7 @@ export default function Adder({ me, depts, products, reload, children }: { me: M
   const [stack, setStack] = useState<Ask[]>([]), [extra, setExtra] = useState<Record<string, string[]>>({}), [version, setVersion] = useState(0);
   useEffect(() => { db.from("records").select("data").eq("form", "List option").is("deleted_at", null).limit(1000).then(({ data }) => { const m: Record<string, string[]> = {}; for (const r of data ?? []) (m[r.data.List] ??= []).push(r.data.Value); setExtra(m); }); }, []);
   const boss = isBoss(me), owner = me.role === "owner";
-  const allowed = (k: string) => k === "dept" || k === "product" ? owner : boss || (me.role === "storekeeper" && ["Stock in", "Supplier"].includes(TARGETS[k]?.form));
+  const allowed = (k: string) => k === "dept" || k === "product" ? owner : !!TARGETS[k] && canForm(me, TARGETS[k].form) && (me.allow || boss || ["Stock in", "Supplier"].includes(TARGETS[k].form)) ? true : false;
   const finish = (ask: Ask, v: string) => { setExtra(x => ({ ...x, [ask.kind]: [...new Set([...(x[ask.kind] ?? []), v])] })); setStack(s => s.filter(a => a !== ask)); setTimeout(() => ask.done(v), 30); setVersion(x => x + 1); };
   const ctx: Ctx = {
     can: (k, strict) => k && (TARGETS[k] || k === "dept" || k === "product") ? allowed(k) || !strict : !strict,

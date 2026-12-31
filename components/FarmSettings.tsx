@@ -8,7 +8,7 @@ import { findPlaces, usualRain } from "@/lib/weather";
 import { btn, Card, Field, ghost, input, useAction, type Settings } from "./ui";
 /** logo and contact details printed on documents */
 export default function FarmSettings({ settings, reload }: { settings: Settings; reload: () => Promise<void> }) {
-  const [st, setSt] = useState<Settings>(() => { const { location: _l, idle: _i, ...rest } = settings; void _l; void _i; return rest; }), { busy, run, note } = useAction();
+  const [st, setSt] = useState<Settings>(() => { const { location: _l, idle: _i, ai: _a, ...rest } = settings; void _l; void _i; void _a; return rest; }), { busy, run, note } = useAction();
   const picture = (k: "logo" | "background", f?: File) => f && run(async () => { const b = await shrink(f, k === "logo" ? 400 : 1600, k === "logo" ? 0.9 : 0.6, k === "logo" ? "image/png" : "image/jpeg"); const url = await toDataUrl(b); setSt(x => ({ ...x, [k]: url })); }, "Picture ready. Press Save details to keep it.");
   return <>{note}<Card title="Logo and details used on every document"><form className="grid gap-3 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); run(async () => { await must(db.from("app_settings").upsert({ id: 1, data: { ...settings, ...st } })); await reload(); }, "Details saved."); }}>
       {([["name", "Farm name"], ["address", "Address"], ["phone", "Phone"], ["email", "Email"], ["tin", "TIN"], ["footer", "Message at the bottom"]] as const).map(([k, l]) => <Field key={k} label={l}><input className={input} value={st[k] ?? ""} onChange={e => setSt({ ...st, [k]: e.target.value })} /></Field>)}

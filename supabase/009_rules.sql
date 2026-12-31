@@ -1,4 +1,4 @@
--- Version 3: data checks, stages, corrections, stock lots, storekeeper role. Run after 008. Safe to run more than once.
+-- Version 3: data checks, stages, corrections, stock lots, storekeeper role. Run after 008, and always run 010 after it. Safe to run more than once.
 -- Existing records are left as they are; the rules apply to anything saved or changed from now on.
 alter type public.user_role add value if not exists 'storekeeper';
 
@@ -58,6 +58,15 @@ create trigger t_audit after insert or update or delete on public.corrections fo
 
 -- ---------- helpers ----------
 create or replace function public.rules_version() returns int language sql immutable as $$ select 9 $$;
+alter table public.profiles add column if not exists role_id uuid;
+create table if not exists public.roles (id uuid primary key default gen_random_uuid(), name text not null, base text not null check (base in ('staff','storekeeper','manager')), allow text[] not null default '{}',
+  created_at timestamptz not null default now(), created_by uuid default auth.uid());
+alter table public.roles enable row level security;
+-- what a custom role may open; null for the four built-in roles
+create or replace function public.my_allow() returns text[] language sql stable security definer set search_path = public as $$ select r.allow from profiles p join roles r on r.id = p.role_id where p.id = auth.uid() and p.active $$;
+create or replace function public.can(what text) returns boolean language sql stable security definer set search_path = public as $$ select my_role() is not null and (my_allow() is null or what = any(my_allow())) $$;
+-- sign-ins made for an AI assistant carry a client_id
+create or replace function public.via_ai() returns boolean language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb ? 'client_id' $$;
 create or replace function public.farm_today() returns date language sql stable as $$ select (now() at time zone 'Africa/Kampala')::date $$;
 create or replace function public.flag() returns text language sql stable as $$ select coalesce(current_setting('app.flag', true), '') $$;
 -- answers the app with HTTP 422 and the field that is wrong
@@ -140,10 +149,13 @@ begin
   perform pg_advisory_xact_lock(hashtext(case when new.form in ('Stock in','Stock out','Stock request','Litter transfer') then 'stock' when new.form = 'Broiler batch' then 'Batch activity' else new.form end));
   if tg_op = 'UPDATE' then
     o := old.data; new.created_by := old.created_by;
-    if old.deleted_at is not null then raise exception 'This record was already removed'; end if;
+    if old.deleted_at is not null then
+      if fl = 'trash' and new.deleted_at is null and new.form = old.form and d is not distinct from o then return new; end if;
+      raise exception 'This record was already removed'; end if;
     if new.form <> old.form then raise exception 'The kind of record cannot change'; end if;
     if new.deleted_at is not null then
       if d is distinct from o then raise exception 'Remove or change, not both'; end if;
+      if fl = 'trash' then return new; end if;
       if new.form = 'Poultry house' and exists (select 1 from records where form = 'Broiler batch' and deleted_at is null and same(data->>'Poultry house', d->>'House name') and stage_of(form, data) <> 'Closed') then raise exception 'A batch in this house is not closed yet'; end if;
       if new.form = 'Plot' and exists (select 1 from records where form = 'Harvest plan' and deleted_at is null and same(data->>'Field', d->>'Plot name') and stage_of(form, data) <> 'Harvested') then raise exception 'A crop is still growing on this plot'; end if;
       if new.form = 'Supplier' and exists (select 1 from records s where s.form = 'Stock in' and s.deleted_at is null and same(s.data->>'Supplier', d->>'Supplier name') and
@@ -222,6 +234,8 @@ begin
     if num(d,'Chicks placed') <= 0 then perform fail('Chicks placed', 'Enter how many birds were placed'); end if;
     if tg_op = 'INSERT' and coalesce(d->>'Stage','') <> 'Planned' then d := d || '{"Stage":"Active"}'; end if;
     if exists (select 1 from records where form = new.form and deleted_at is null and id <> new.id and same(data->>'Batch code', d->>'Batch code')) then perform fail('Batch code', 'That batch number already exists'); end if;
+    if tg_op = 'INSERT' and (exists (select 1 from records where deleted_at is null and form in ('Batch activity','Litter transfer','Stock out','Production record') and (same(data->>'Batch code', d->>'Batch code') or same(data->>'Batch', d->>'Batch code')))
+      or exists (select 1 from transactions where deleted_at is null and same(batch, d->>'Batch code'))) then perform fail('Batch code', 'Records kept from a deleted batch still use this number. Choose another number, or restore that batch from the Trash'); end if;
     if tg_op = 'UPDATE' then
       f := birds_gone(o->>'Batch code', new.id);
       if num(d,'Chicks placed') < f then perform fail('Chicks placed', format('%s birds have already died, been culled or sold', f)); end if;
@@ -275,6 +289,7 @@ begin
   if new.form = 'Salaries & wages' and num(d,'Deductions') > num(d,'Basic pay') + num(d,'Allowances') then perform fail('Deductions', 'Deductions are more than gross pay'); end if;
   if new.form = 'Animal register' then
     if exists (select 1 from records where form = new.form and id <> new.id and deleted_at is null and same(data->>'Tag number', d->>'Tag number')) then perform fail('Tag number', 'That tag number is already used'); end if;
+    if tg_op = 'INSERT' and exists (select 1 from records where form = 'Birth record' and deleted_at is null and same(data->>'Mother tag', d->>'Tag number')) then perform fail('Tag number', 'Births kept from a deleted animal still use this tag. Choose another tag, or restore that animal from the Trash'); end if;
     if tg_op = 'UPDATE' and not same(o->>'Tag number', d->>'Tag number') and exists (select 1 from records where form = 'Birth record' and deleted_at is null and same(data->>'Mother tag', o->>'Tag number')) then perform fail('Tag number', 'Births are recorded for this tag, so its number cannot change'); end if;
     if day(d,'Last birth') <= day(d,'Date of birth') then perform fail('Last birth', 'The last birth must be after the animal itself was born'); end if;
     if same(d->>'Mother tag', d->>'Tag number') then perform fail('Mother tag', 'An animal cannot be its own mother'); end if;
@@ -327,7 +342,7 @@ end $$;
 create or replace function public.after_record() returns trigger language plpgsql security definer set search_path = public as $$
 declare d jsonb := new.data; it text; bad text; was text := flag(); link text;
 begin
-  if new.form in ('Stock in','Stock out') then
+  if new.form in ('Stock in','Stock out') and was <> 'trash' then
     foreach it in array array[d->>'Item', case when tg_op = 'UPDATE' then old.data->>'Item' end] loop
       select lot into bad from (select max(trim(coalesce(data->>'Lot number',''))) lot, sum(case when form = 'Stock in' then num(data,'Quantity') else -num(data,'Quantity') end) q
         from records where form in ('Stock in','Stock out') and deleted_at is null and same(data->>'Item', it) group by lower(trim(coalesce(data->>'Lot number','')))) s where q < 0 limit 1;
@@ -336,7 +351,7 @@ begin
         perform fail('Quantity', format('Not enough %s in stock%s', it, case when bad = '' then '' else ' in lot ' || bad end)); end if;
     end loop;
   end if;
-  if new.form = 'Livestock movement' then
+  if new.form = 'Livestock movement' and was <> 'trash' then
     foreach it in array array[d->>'Animal type', case when tg_op = 'UPDATE' then old.data->>'Animal type' end] loop
       if (select sum(case when data->>'Movement' in ('Death','Sale','Transfer Out') then -num(data,'Quantity') else num(data,'Quantity') end) from records where form = new.form and deleted_at is null and data->>'Animal type' = it) < 0 then
         perform fail('Quantity', 'That is more animals than are on the farm'); end if;
@@ -345,9 +360,11 @@ begin
   link := case new.form when 'Birth record' then 'Livestock movement' when 'Litter transfer' then 'Stock in' end;
   if tg_op = 'UPDATE' and new.deleted_at is not null then
     if (d ? 'Birth record' or d ? 'Litter transfer') and pg_trigger_depth() = 1 then raise exception 'This came from a birth record or litter transfer. Remove it there.'; end if;
+    if was <> 'trash' then
     if new.form = 'Animal register' and exists (select 1 from records where form = 'Birth record' and deleted_at is null and same(data->>'Mother tag', d->>'Tag number')) then raise exception 'Births are recorded for this animal. Remove them first'; end if;
     if new.form = 'Broiler batch' and (exists (select 1 from records where form in ('Batch activity','Litter transfer') and deleted_at is null and same(data->>'Batch code', d->>'Batch code')) or exists (select 1 from records where form = 'Stock out' and deleted_at is null and same(data->>'Batch', d->>'Batch code'))) then raise exception 'Remove the batch activities and stock issues first'; end if;
     if new.form = 'Broiler batch' and exists (select 1 from transactions where same(batch, d->>'Batch code') and deleted_at is null) then raise exception 'Entries are recorded against this batch. Remove them first'; end if;
+    end if;
     if link is not null then update records set deleted_at = new.deleted_at where form = link and data->>new.form = new.id::text and deleted_at is null; end if;
     update transactions set deleted_at = new.deleted_at where source_record = new.id and deleted_at is null;
     return new;
@@ -414,6 +431,7 @@ begin
     elsif tg_op = 'INSERT' then new.status := case when new.entry_date < farm_today() - back then 'pending' else 'approved' end; else new.status := old.status; end if;
     new.decided_by := null; new.decided_at := null;
   end if;
+  if tg_op = 'INSERT' and via_ai() then new.status := 'pending'; new.decided_by := null; new.decided_at := null; end if;
   return new;
 end $$;
 
@@ -441,7 +459,7 @@ end $$;
 create or replace function public.decide_correction(request uuid, approve boolean) returns void language plpgsql security definer set search_path = public as $$
 declare c corrections; r text := my_role()::text; o jsonb; t transactions; keep jsonb; k text;
 begin
-  if r is null or r not in ('owner','manager') then raise exception 'Managers and the owner approve corrections'; end if;
+  if r is null or r not in ('owner','manager') or not can('Approvals') then raise exception 'Managers and the owner approve corrections'; end if;
   select * into c from corrections where id = request and status = 'pending' for update;
   if c.id is null then raise exception 'This correction was already decided'; end if;
   if c.target = 'transactions' and r <> 'owner' then raise exception 'Only the owner approves changes to money entries'; end if;
@@ -472,6 +490,7 @@ begin
   if coalesce(my_role()::text,'') not in ('owner','manager') then raise exception 'Managers and the owner move stages'; end if;
   select * into x from records where id = rec and deleted_at is null and form in ('Broiler batch','Harvest plan') for update;
   if x.id is null then raise exception 'Not found'; end if;
+  if not can(x.form) then raise exception 'Your role does not include this'; end if;
   perform pg_advisory_xact_lock(hashtext('Batch activity'));
   d := x.data; was := stage_of(x.form, d); steps := case x.form when 'Broiler batch' then array['Planned','Active','Depleting','Closed'] else array['Prepared','Planted','Harvesting','Harvested'] end;
   if array_position(steps, new_stage) is distinct from array_position(steps, was) + 1 then raise exception 'A % % cannot move straight to %', lower(was), case x.form when 'Broiler batch' then 'batch' else 'crop' end, lower(new_stage); end if;
@@ -490,7 +509,7 @@ end $$;
 
 create or replace function public.decide_request(rec uuid, approve boolean) returns void language plpgsql security definer set search_path = public as $$
 begin
-  if coalesce(my_role()::text,'') not in ('owner','manager') then raise exception 'Managers and the owner approve requests'; end if;
+  if coalesce(my_role()::text,'') not in ('owner','manager') or not can('Approvals') then raise exception 'Managers and the owner approve requests'; end if;
   perform set_config('app.flag','stage',true);
   update records set data = data || jsonb_build_object('Status', case when approve then 'Approved' else 'Rejected' end) where id = rec and form = 'Stock request' and data->>'Status' = 'Waiting' and deleted_at is null;
   if not found then raise exception 'This request was already decided'; end if;
@@ -499,6 +518,7 @@ end $$;
 create or replace function public.set_task_status(task uuid, new_status text) returns void language plpgsql security definer set search_path = public as $$
 begin
   if my_role() is null then raise exception 'Sign in first'; end if;
+  if not can('Task') then raise exception 'Your role does not include tasks'; end if;
   if new_status not in ('To do','In progress','Done') then raise exception 'Unknown status'; end if;
   perform set_config('app.flag','stage',true);
   update records set data = data || jsonb_build_object('Status', new_status, 'Updated', now()) where id = task and form = 'Task' and deleted_at is null;
@@ -520,7 +540,7 @@ create or replace function public.pick_lists() returns jsonb language sql stable
         select case form when 'Stock in' then 'item' when 'Staff register' then 'employee' when 'Customers & debts' then 'customer' when 'Supplier' then 'supplier' when 'Asset register' then 'asset' when 'Animal register' then 'tag' when 'Poultry house' then 'house' when 'Plot' then 'block' when 'Broiler batch' then 'batchall' end k,
                trim(case form when 'Stock in' then data->>'Item' when 'Staff register' then data->>'Full name' when 'Customers & debts' then data->>'Buyer name' when 'Supplier' then data->>'Supplier name' when 'Asset register' then data->>'Description' when 'Animal register' then data->>'Tag number' when 'Poultry house' then data->>'House name' when 'Plot' then data->>'Plot name' when 'Broiler batch' then data->>'Batch code' end) x
         from records where deleted_at is null and coalesce(data->>'Status','') <> 'Exited'
-        union all select case stage_of(form, data) when 'Closed' then 'batchclosed' else 'batchcode' end, trim(data->>'Batch code') from records where form = 'Broiler batch' and deleted_at is null and stage_of(form, data) <> 'Planned'
+        union all select case when deleted_at is not null then 'batchused' when stage_of(form, data) = 'Closed' then 'batchclosed' else 'batchcode' end, trim(data->>'Batch code') from records where form = 'Broiler batch' and (deleted_at is not null or stage_of(form, data) <> 'Planned')
           and (my_role()::text <> 'staff' or not exists (select 1 from profiles p where p.id = auth.uid() and cardinality(p.assigned) > 0 and not exists (select 1 from unnest(p.assigned) h where same(h, data->>'Poultry house'))))) s
       where k is not null and x <> '' group by k) g) end $$;
 

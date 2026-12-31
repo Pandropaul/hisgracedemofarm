@@ -5,9 +5,10 @@ import { season, sky, skyName, taskTips, weatherTips, type Forecast, type Place,
 import { today, type Rec } from "@/lib/calc";
 import { forecast } from "@/lib/weather";
 import Scene from "./Scene";
+import { canForm } from "@/lib/access";
 import { Card, ghost, isBoss, useAction, type Me } from "./ui";
 export default function Weather({ place, me, go }: { place: Place; me: Me; go: (t: string) => void }) {
-  const [d, setD] = useState<Forecast>(), [err, setErr] = useState(""), [recs, setRecs] = useState<Rec[]>([]), { run, busy, note } = useAction(), boss = isBoss(me);
+  const [d, setD] = useState<Forecast>(), [err, setErr] = useState(""), [recs, setRecs] = useState<Rec[]>([]), { run, busy, note } = useAction(), boss = isBoss(me) && canForm(me, "Task");
   const load = async () => setRecs(await all<Rec>("records"));
   useEffect(() => { load().catch(() => {}); }, []);
   useEffect(() => { setD(undefined); setErr(""); forecast(place).then(setD).catch(() => setErr("The forecast needs internet. The season plan below still works.")); }, [place.lat, place.lon]);
