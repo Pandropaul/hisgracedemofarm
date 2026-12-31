@@ -1,4 +1,4 @@
-import { batches, days, inPeriod, n, of, stock, type Rec, type Tx } from "./calc.ts";
+import { batches, lots, days, inPeriod, n, of, stock, type Rec, type Tx } from "./calc.ts";
 export type Forecast = { time: string[]; weather_code: number[]; temperature_2m_max: number[]; temperature_2m_min: number[]; precipitation_probability_max: number[]; precipitation_sum: number[] };
 export type Sky = "sun" | "cloud" | "rain" | "storm";
 export const sky = (code: number): Sky => code >= 95 ? "storm" : code >= 51 ? "rain" : code >= 2 ? "cloud" : "sun";
@@ -49,6 +49,13 @@ export function weatherTips(f: Forecast): Tip[] {
     ...(cold ? [{ icon: "🧣", title: "Keep chicks and piglets warm at night", why: "13°C or less is forecast at night.", priority: "High" as const }] : [])
   ];
 }
+const VACCINES: [number, string][] = [[7, "Newcastle"], [14, "Gumboro"]];
+/** usual ages for each feed; a warning, never a block */
+export function feedWarning(bird: string, age: number, feed: string): string {
+  const f = feed.toLowerCase(), layer = /layer/i.test(bird), r: [RegExp, number, number][] = layer ? [[/starter|chick/, 0, 60], [/grower/, 50, 130], [/layer/, 115, 9999], [/finisher/, 9999, 9999]] : /broiler/i.test(bird) ? [[/starter|chick/, 0, 21], [/grower/, 12, 30], [/finisher/, 20, 9999], [/layer/, 9999, 9999]] : [];
+  const x = r.find(([k]) => k.test(f)); if (!x || (age >= x[1] && age <= x[2])) return "";
+  return x[1] === 9999 ? `${feed} is not usually fed to ${bird.toLowerCase()}.` : `${feed} is usually fed from day ${x[1]}${x[2] === 9999 ? "" : ` to ${x[2]}`}, but these birds are ${age} days old.`;
+}
 /** Suggestions worked out from the farm's own records. */
 export function farmTips(recs: Rec[], today: string, tx: Tx[] = []): Tip[] {
   const tips: Tip[] = [], live = new Map(batches(recs, tx, today).map(b => [b.code, b]));
@@ -57,6 +64,10 @@ export function farmTips(recs: Rec[], today: string, tx: Tx[] = []): Tip[] {
     if (/layer/i.test(x.bird) && age >= 119 && age <= 140) tips.push({ icon: "🥚", title: `Move batch ${x.code} to layers mash`, why: `The birds are ${age} days old and close to laying.`, priority: "Medium", dept: "Poultry" });
     if (x.mortality > 5) tips.push({ icon: "⚠️", title: `Check batch ${x.code} with a vet`, why: `${x.mortality.toFixed(1)}% of the birds have died.`, priority: "High", dept: "Poultry" }); }
   for (const a of of(recs, "Animal register")) { const due = String(a["Expected birth"] ?? ""), tag = String(a["Tag number"]); if (a.Pregnant !== "Yes" || !due || days(today, due) > 14 || of(recs, "Birth record").some(b => String(b["Mother tag"]).toLowerCase() === tag.toLowerCase() && days(String(b.Date), due) <= 45)) continue; tips.push({ icon: "🐄", title: `Prepare for ${tag} to give birth`, why: due < today ? `Was expected on ${due}.` : `Expected on ${due}.`, priority: "High" }); }
+  for (const x of live.values()) { if (!x.alive) continue;
+    for (const [age, name] of VACCINES) if (/broiler|layer|kuroiler/i.test(x.bird) && x.age > age + 2 && x.age < age + 21 && !of(recs, "Vaccination & deworming").some(v => String(v["Animal or batch"]).toLowerCase() === x.code.toLowerCase() && new RegExp(name, "i").test(String(v["Vaccine or drug"])))) tips.push({ icon: "💉", title: `Check ${name} vaccine for ${x.code}`, why: `Usually given around day ${age}; the birds are ${x.age} days old and none is recorded. Follow your vet's programme.`, priority: "High", dept: "Poultry" });
+    const last = of(recs, "Batch activity").filter(a => String(a["Batch code"]).toLowerCase() === x.code.toLowerCase() && a["Feed type"]).sort((a, b) => String(b.Date).localeCompare(String(a.Date)))[0], w = last && feedWarning(x.bird, x.age, String(last["Feed type"])); if (w) tips.push({ icon: "🌾", title: `Check the feed for ${x.code}`, why: w, priority: "Medium", dept: "Poultry" }); }
+  for (const i of of(recs, "Stock in")) { const e = String(i["Expiry date"] ?? ""); if (e && days(today, e) <= 30 && lots(recs, String(i.Item)).some(l => l.lot.toLowerCase() === String(i["Lot number"] ?? "").trim().toLowerCase())) tips.push({ icon: "⏳", title: `${i.Item}, lot ${i["Lot number"]}`, why: e < today ? `Expired on ${e}. Write it off.` : `Expires on ${e}. Use it first.`, priority: e < today ? "High" : "Medium" }); }
   const level: Record<string, number> = {}; for (const d of of(recs, "Stock in")) if (d["Reorder level"]) level[String(d.Item).trim().toLowerCase()] = n(d["Reorder level"]);
   for (const s of stock(recs)) { const l = level[s.item.toLowerCase()]; if (l != null ? s.qty <= l : s.bought > 0 && s.qty <= s.bought * 0.15) tips.push({ icon: "🌽", title: `Restock ${s.item}`, why: `${s.qty} ${s.unit} left.`, priority: s.qty <= 0 ? "High" : "Medium" }); }
   for (const h of of(recs, "Vaccination & deworming")) { const due = String(h["Next due"] ?? ""); if (due && days(today, due) <= 7 && !of(recs, "Vaccination & deworming").some(o => o["Animal or batch"] === h["Animal or batch"] && o["Vaccine or drug"] === h["Vaccine or drug"] && String(o.Date) > String(h.Date))) tips.push({ icon: "💉", title: `${h["Vaccine or drug"]} for ${h["Animal or batch"]}`, why: due < today ? `Was due on ${due}.` : `Due on ${due}.`, priority: due < today ? "High" : "Medium" }); }

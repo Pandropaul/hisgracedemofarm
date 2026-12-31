@@ -16,14 +16,14 @@ import { forecast } from "@/lib/weather";
 import Registers from "@/components/Registers";
 import Reports from "@/components/Reports";
 import Weather from "@/components/Weather";
-import { Approvals, Audit, Password, Prices, Users } from "@/components/Admin";
+import { Approvals, Audit, Corrections, Password, Prices, Users } from "@/components/Admin";
 import type { Dept, Me, Product, Settings } from "@/components/ui";
 const ICONS: Record<string, string> = { Dashboard: "🏡", Entries: "💰", "Tasks & harvest": "📋", Poultry: "🐔", "Livestock & plants": "🐄", "Animal health": "🐐", "Stock & transfers": "🌽", Assets: "🚜", Payroll: "💵", "Customers & registers": "📒", Documents: "🧾", Weather: "⛅", Reports: "📊", Approvals: "✅", Prices: "🏷️", Users: "👥", Audit: "🔍", Settings: "⚙️", Password: "🔑" };
-const OWNER_ONLY = ["Reports", "Approvals", "Prices", "Users", "Audit", "Settings"], STAFF = ["Entries", "Tasks & harvest", "Documents", "Animal health", "Stock & transfers", "Weather", "Password"];
+const OWNER_ONLY = ["Reports", "Prices", "Users", "Settings"], STAFF = ["Entries", "Tasks & harvest", "Poultry", "Livestock & plants", "Documents", "Animal health", "Stock & transfers", "Weather", "Password"], STORE = ["Stock & transfers", "Tasks & harvest", "Customers & registers", "Weather", "Password"];
 export default function Page() {
   const [state, setState] = useState<"loading" | "out" | "in" | "recovery">("loading"), [me, setMe] = useState<Me>(), [notice, setNotice] = useState("");
   const [tab, setTab] = useState("Dashboard"), [depts, setDepts] = useState<Dept[]>([]), [products, setProducts] = useState<Product[]>([]);
-  const [settings, setSettings] = useState<Settings>({ name: "HIS GRACE NSASA DEMO FARM" }), [sale, setSale] = useState<Sale | null>(null), [wx, setWx] = useState<Forecast>();
+  const [settings, setSettings] = useState<Settings>({ name: "HIS GRACE NSASA DEMO FARM" }), [sale, setSale] = useState<Sale | null>(null), [wx, setWx] = useState<Forecast>(), [oldDb, setOldDb] = useState(false);
   const cached = <T,>(k: string, v?: T): T => { if (v) localStorage.setItem(k, JSON.stringify(v)); return v ?? JSON.parse(localStorage.getItem(k) || "null"); };
   const reload = async () => {
     const d = await db.from("departments").select("*").order("name"), p = await db.from("products").select("*").order("name");
@@ -42,7 +42,7 @@ export default function Page() {
     if (!profile?.active || profile.id !== session.user.id) {
       await db.auth.signOut(); setNotice(r.error ? "Could not read your account: " + r.error.message : "Account not active. Ask the owner."); return setState("out");
     }
-    cached("me", profile); setMe(profile); await reload(); setNotice(""); setState("in");
+    cached("me", profile); setMe(profile); await reload(); setNotice(""); setState("in"); if (navigator.onLine) db.rpc("rules_version").then(r => setOldDb(r.error?.code === "PGRST202" || (!r.error && r.data < 9)));
   };
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -54,7 +54,7 @@ export default function Page() {
   useEffect(() => { if (state !== "in") return; setWx(undefined); forecast(place).then(setWx).catch(() => {}); }, [state, place.lat, place.lon]);
   if (state === "loading") return <p className="p-8 text-center">Loading…</p>;
   if (state !== "in" || !me) return <Auth recovery={state === "recovery"} notice={notice} onDone={() => { touch(); start(); }} />;
-  const tabs = Object.keys(ICONS).filter(t => me.role === "owner" || (me.role === "manager" ? !OWNER_ONLY.includes(t) : STAFF.includes(t)));
+  const tabs = Object.keys(ICONS).filter(t => me.role === "owner" || (me.role === "manager" ? !OWNER_ONLY.includes(t) : (me.role === "storekeeper" ? STORE : STAFF).includes(t)));
   const view = tabs.includes(tab) ? tab : tabs[0];
   const signOut = () => leave("SIGN OUT");
   const go = (t: string) => { setTab(t); setSale(null); scrollTo(0, 0); };
@@ -75,12 +75,13 @@ export default function Page() {
         </div>
         <header className="mx-auto mb-5 w-fit rounded-3xl bg-white/85 px-6 py-3 text-center text-2xl font-extrabold text-green-900 shadow-lg backdrop-blur md:text-4xl print:hidden">{settings.name || "HIS GRACE NSASA DEMO FARM"}</header>
         <h2 className="mb-3 w-fit rounded-full bg-white/85 px-4 py-1 text-xl font-bold text-green-900 print:hidden">{view}</h2>
+        {oldDb && <p role="alert" className="mb-3 rounded-xl bg-red-100 px-4 py-3 font-medium text-red-900">The database is behind this version of the app, so saving may fail. The owner must run 009_rules.sql in Supabase, then reload.</p>}
         {view === "Dashboard" && <Dashboard depts={depts} go={go} place={place} />}
         {view === "Entries" && <Entries me={me} depts={depts} products={products} reload={reload} onReceipt={x => { setTab("Documents"); setSale(x); scrollTo(0, 0); }} />}
         {PAGES[view] && <Registers key={view} page={view} me={me} depts={depts} />}
         {view === "Documents" && <Documents key={sale ? JSON.stringify(sale) : "d"} me={me} products={products} settings={settings} reload={reload} sale={sale} />}
         {view === "Weather" && <Weather place={place} me={me} go={go} />}{view === "Reports" && <Reports depts={depts} products={products} settings={settings} />}
-        {view === "Approvals" && <Approvals depts={depts} />}{view === "Prices" && <Prices depts={depts} products={products} reload={reload} />}
+        {view === "Approvals" && <><Corrections me={me} />{me.role === "owner" && <Approvals depts={depts} />}</>}{view === "Prices" && <Prices depts={depts} products={products} reload={reload} />}
         {view === "Users" && <Users me={me} />}{view === "Audit" && <Audit />}{view === "Settings" && <><LocationSettings settings={settings} reload={reload} /><SecuritySettings settings={settings} reload={reload} /><FarmSettings settings={settings} reload={reload} /></>}{view === "Password" && <Password />}
       </div>
     </main>

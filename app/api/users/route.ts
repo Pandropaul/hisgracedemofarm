@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!secret) return fail("Add SUPABASE_SERVICE_ROLE_KEY in Vercel (Settings, Environment Variables), then redeploy.", 500);
   const { full_name, email, password, role, job_title } = await req.json();
-  if (!full_name || !email || String(password).length < 8 || !["owner", "manager", "staff"].includes(role)) return fail("Fill in every field. Password needs 8 or more characters.");
+  if (!full_name || !email || String(password).length < 8 || !["owner", "manager", "storekeeper", "staff"].includes(role)) return fail("Fill in every field. Password needs 8 or more characters.");
   const admin = createClient(URL_, secret, { auth: { persistSession: false } });
   const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (error) return fail(error.message);

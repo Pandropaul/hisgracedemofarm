@@ -1,7 +1,8 @@
 "use client";
 import { useAdder } from "./Adder";
 import { isValidElement, useMemo, useRef, useState, type ReactNode } from "react";
-export type Me = { id: string; full_name: string; role: "owner" | "manager" | "staff"; active: boolean; job_title?: string | null };
+export type Me = { id: string; full_name: string; role: "owner" | "manager" | "storekeeper" | "staff"; active: boolean; job_title?: string | null; assigned?: string[] };
+export const isBoss = (m: Me) => m.role === "owner" || m.role === "manager";
 export type Dept = { id: number; name: string };
 export type Product = { id: number; name: string; unit: string; unit_price: number; department_id: number; category?: string | null; cost_price?: number | null; code?: string | null; description?: string | null; active?: boolean };
 export type Settings = { name?: string; address?: string; phone?: string; email?: string; tin?: string; footer?: string; logo?: string; background?: string; location?: { name: string; lat: number; lon: number; rain?: number[] }; idle?: number };
@@ -10,7 +11,8 @@ export const btn = "rounded-full bg-green-900 px-4 py-2 font-medium text-white t
 export const ghost = "whitespace-nowrap rounded-full border border-green-900/20 bg-white px-3 py-1.5 text-sm text-green-900 hover:bg-yellow-100";
 export const Card = ({ children, title, action }: { children: ReactNode; title?: string; action?: ReactNode }) => (
   <section className="mb-4 rounded-2xl border border-green-900/10 bg-white p-4 shadow-sm">{(title || action) && <div className="mb-3 flex items-center justify-between gap-2"><h3 className="text-lg font-semibold text-green-900">{title}</h3>{action}</div>}{children}</section>);
-export const Field = ({ label, children }: { label: string; children: ReactNode }) => <div className="block text-sm text-slate-600"><label>{label}<div className="mt-1 text-base text-slate-900">{children}</div></label></div>;
+const Bad = ({ children }: { children?: string }) => children ? <p role="alert" className="mt-1 text-sm font-medium text-red-700">{children}</p> : null;
+export const Field = ({ label, error, children }: { label: string; error?: string; children: ReactNode }) => <div className={`block text-sm text-slate-600 ${error ? "rounded-xl bg-red-50 p-2 ring-2 ring-red-300" : ""}`}><label>{label}<div className="mt-1 text-base text-slate-900">{children}</div></label><Bad>{error}</Bad></div>;
 export const Stat = ({ label, value, tone = "" }: { label: string; value: ReactNode; tone?: "green" | "yellow" | "" }) => (
   <div className={`rounded-2xl p-4 shadow-sm ${tone === "green" ? "bg-green-900 text-white" : tone === "yellow" ? "bg-yellow-300" : "border border-green-900/10 bg-white"}`}><div className="text-sm opacity-80">{label}</div><div className="text-xl font-bold tabular-nums">{value}</div></div>);
 export const Badge = ({ children, tone }: { children: ReactNode; tone: "red" | "amber" | "green" | "blue" }) => <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${{ red: "bg-red-100 text-red-800", amber: "bg-amber-100 text-amber-900", green: "bg-green-100 text-green-900", blue: "bg-blue-100 text-blue-900" }[tone]}`}>{children}</span>;
@@ -58,20 +60,21 @@ export function Table({ head, rows, empty = "Nothing recorded yet.", tools = tru
       {col >= 0 && <select aria-label="Filter value" className={`${input} !w-48`} value={val} onChange={e => { setVal(e.target.value); setPage(0); }}><option value="">All</option>{[...new Set(text.map(t => t[col]))].filter(Boolean).sort().map(v => <option key={v}>{v}</option>)}</select>}
       {(find || val || sort) && <button className={ghost} onClick={() => { setFind(""); setCol(-1); setVal(""); setSort(null); }}>Clear</button>}
     </div>}
-    <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="bg-yellow-100">{head.map((h, i) => <th key={i} className="whitespace-nowrap p-2" aria-sort={sort?.[0] === i ? (sort[1] === 1 ? "ascending" : "descending") : undefined}>{bar && h && h !== "Actions" ? <button className="font-semibold" onClick={() => setSort(sort?.[0] === i ? [i, sort[1] === 1 ? -1 : 1] : [i, 1])}>{h} <span className="text-slate-500 print:hidden">{sort?.[0] === i ? (sort[1] === 1 ? "▲" : "▼") : "↕"}</span></button> : h}</th>)}</tr></thead>
-      <tbody>{show.map(i => <tr key={i} className="border-b border-slate-100">{rows[i].map((c, j) => <td key={j} className={`p-2 align-top ${/^(UGX |\d{4}-\d\d-\d\d$)/.test(text[i][j]) ? "whitespace-nowrap" : ""}`}>{c}</td>)}</tr>)}</tbody></table></div>
+    <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="bg-yellow-100">{head.map((h, i) => <th key={i} className={`whitespace-nowrap p-2 ${h === "Actions" ? "bg-yellow-100 md:sticky md:right-0" : ""}`} aria-sort={sort?.[0] === i ? (sort[1] === 1 ? "ascending" : "descending") : undefined}>{bar && h && h !== "Actions" ? <button className="font-semibold" onClick={() => setSort(sort?.[0] === i ? [i, sort[1] === 1 ? -1 : 1] : [i, 1])}>{h} <span className="text-slate-500 print:hidden">{sort?.[0] === i ? (sort[1] === 1 ? "▲" : "▼") : "↕"}</span></button> : h}</th>)}</tr></thead>
+      <tbody>{show.map(i => <tr key={i} className="border-b border-slate-100">{rows[i].map((c, j) => <td key={j} className={`p-2 align-top ${/^(UGX |\d{4}-\d\d-\d\d$)/.test(text[i][j]) ? "whitespace-nowrap" : ""} ${head[j] === "Actions" ? "bg-white md:sticky md:right-0 md:shadow-[-8px_0_8px_-8px_rgba(0,0,0,.15)]" : ""}`}>{c}</td>)}</tr>)}</tbody></table></div>
     {!order.length && <p className="p-3 text-sm text-slate-500">{rows.length ? "Nothing matches your search." : empty}</p>}
     {bar && pages > 1 && <div className="mt-3 flex items-center gap-2 text-sm print:hidden"><button className={ghost} disabled={at === 0} onClick={() => setPage(at - 1)}>Previous</button>Page {at + 1} of {pages} ({order.length})<button className={ghost} disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Next</button></div>}
   </div>;
 }
 /** runs an action once, shows success or the database's error message */
 export function useAction() {
-  const [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+  const [msg, setText] = useState(""), [busy, setBusy] = useState(false), [errors, setErrors] = useState<Record<string, string>>({});
+  const setMsg = (m: string, fields: Record<string, string> = {}) => { setText(m); setErrors(fields); };
   const run = async (fn: () => Promise<unknown>, ok = "Saved.") => {
     setBusy(true); setMsg("");
-    try { await fn(); setMsg(ok); return true; } catch (e) { setMsg((e as Error).message); return false; } finally { setBusy(false); }
+    try { await fn(); setMsg(ok); return true; } catch (e) { setMsg((e as Error).message, (e as { fields?: Record<string, string> }).fields); return false; } finally { setBusy(false); }
   };
-  return { msg, setMsg, busy, run, note: msg ? <p role="status" className="mb-3 rounded-xl bg-yellow-100 px-3 py-2 text-sm">{msg}</p> : null };
+  return { msg, setMsg, errors, busy, run, note: msg ? <p role="status" className="mb-3 rounded-xl bg-yellow-100 px-3 py-2 text-sm">{msg}</p> : null };
 }
 /** like Field, for controls that hold their own label (dropdowns) */
-export const Box = ({ label, children }: { label: string; children: ReactNode }) => <div className="block text-sm text-slate-600">{label}<div className="mt-1 text-base text-slate-900">{children}</div></div>;
+export const Box = ({ label, error, children }: { label: string; error?: string; children: ReactNode }) => <div className={`block text-sm text-slate-600 ${error ? "rounded-xl bg-red-50 p-2 ring-2 ring-red-300" : ""}`}>{label}<div className="mt-1 text-base text-slate-900">{children}</div><Bad>{error}</Bad></div>;

@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { totals, period, departments, stock, batches, assetValue, netPay, owed, animals, cashFlow, age, breeding, type Tx, type Rec } from "../lib/calc.ts";
-import { PAGES, visible, isBird, lists, nextBatch } from "../lib/forms.ts";
-import { farmTips, season, taskTips, weatherTips, type Forecast } from "../lib/advice.ts";
+import { totals, period, departments, stock, batches, assetValue, netPay, owed, animals, cashFlow, age, breeding, lots, plots, type Tx, type Rec } from "../lib/calc.ts";
+import { readFileSync } from "node:fs";
+import { OTHER_FORMS, dateRange, needed, PAGES, visible, isBird, lists, nextBatch } from "../lib/forms.ts";
+import { farmTips, season, feedWarning, taskTips, weatherTips, type Forecast } from "../lib/advice.ts";
 const tx = (kind: "income" | "expense", amount: number, department_id = 1) => ({ kind, amount, department_id, product_id: null, category: kind === "income" ? "Sales" : null }) as Tx;
 const r = (form: string, data: Rec["data"]) => ({ id: "x", form, data }) as Rec;
 test("totals", () => assert.deepEqual(totals([tx("income", 50000), tx("expense", 20000)]), { income: 50000, expense: 20000, profit: 30000, sales: 50000 }));
@@ -66,4 +67,27 @@ test("tasks move away from rain", () => {
 test("fields appear when they apply", () => {
   const show = (v: Record<string, string>) => PAGES["Livestock & plants"]["Animal register"].filter(f => visible("Animal register", f, v)).map(f => f.name);
   assert.ok(!show({}).includes("Pregnant")); assert.ok(show({ Sex: "Female" }).includes("Earlier young, male")); assert.ok(show({ Sex: "Female", Pregnant: "Yes" }).includes("Expected birth")); assert.ok(show({ Sex: "Male" }).includes("Castrated"));
+});
+
+test("the database asks for the same fields as the forms", () => {
+  const sql = readFileSync(new URL("../supabase/009_rules.sql", import.meta.url), "utf8"), q = (x: string) => "'" + x.replace(/'/g, "''") + "'";
+  const all: Record<string, string[]> = { ...OTHER_FORMS };
+  for (const p of Object.values(PAGES)) for (const [k, fs] of Object.entries(p)) all[k] = fs.filter(f => f.required && visible(k, f, {})).map(f => f.name);
+  for (const [k, v] of Object.entries(all)) assert.ok(sql.includes(`when ${q(k)} then array[${v.map(q).join(",")}]::text[]`), k);
+});
+test("lots, feed conversion, culls and withdrawal", () => {
+  const recs = [r("Broiler batch", { "Batch code": "B", "Bird type": "Broilers", "Chicks placed": 100, "Date placed": "2026-12-01" }), r("Batch activity", { "Batch code": "B", Activity: "Cull", Birds: 5, Date: "2026-12-10" }), r("Batch activity", { "Batch code": "B", Activity: "Weighing", "Average weight (kg)": 2, Date: "2026-12-30" }), r("Batch activity", { "Batch code": "B", Activity: "Sale", Birds: 45, "Total weight (kg)": 100, Amount: 1, Date: "2026-12-30" }),
+    r("Batch activity", { "Batch code": "B", Activity: "Medicine", "Withdrawal days": 7, Date: "2026-12-28" }), r("Stock in", { Item: "Finisher", Category: "Feed", Unit: "kg", Quantity: 500, "Lot number": "L2", "Expiry date": "2027-05-01" }), r("Stock in", { Item: "Finisher", Category: "Feed", Unit: "kg", Quantity: 10, "Lot number": "L1", "Expiry date": "2027-01-01" }), r("Stock out", { Item: "finisher", Quantity: 400, Batch: "b", "Lot number": "l2" })];
+  const [b] = batches(recs); assert.equal(b.alive, 50); assert.equal(b.kg, 200); assert.equal(b.fcr, 2); assert.equal(b.withdrawal, "2027-01-04");
+  assert.deepEqual(lots(recs, "Finisher").map(l => [l.lot, l.qty]), [["L1", 10], ["L2", 100]]);
+  assert.equal(batches([r("Broiler batch", { "Batch code": "P", Stage: "Planned", "Chicks placed": 9, "Cost per bird": 5 })])[0].cost, 0);
+});
+test("feed warnings and plots", () => {
+  assert.ok(feedWarning("Broilers", 35, "Broiler starter")); assert.equal(feedWarning("Broilers", 10, "Broiler starter"), ""); assert.ok(feedWarning("Layers", 40, "Layers mash")); assert.equal(feedWarning("Ducks", 1, "Finisher"), "");
+  const p = plots([r("Plot", { "Plot name": "A" }), r("Harvest plan", { Field: "B", Crop: "Maize", Stage: "Harvesting" })], [{ kind: "expense", amount: 5, block: "b" } as Tx]); assert.deepEqual(p.map(x => [x.stage, x.cost]), [["Fallow", 0], ["Harvesting", 5]]);
+});
+test("birth dates: past for old births, future for expected ones", () => {
+  const f = (name: string) => PAGES["Livestock & plants"]["Animal register"].find(x => x.name === name)!, v = { Sex: "Female", Pregnant: "Yes", "Earlier births": "1", "Date of birth": "2022-01-01" };
+  assert.deepEqual(dateRange("Animal register", f("Expected birth"), v, "2026-12-31"), { min: "2026-12-31" }); assert.deepEqual(dateRange("Animal register", f("Last birth"), v, "2026-12-31"), { max: "2026-12-31", min: "2022-01-01" }); assert.deepEqual(dateRange("Animal register", f("Date of birth"), v, "2026-12-31"), { max: "2026-12-31" });
+  assert.ok(visible("Animal register", f("Last birth"), v)); assert.ok(needed("Stock in", { name: "Lot number", type: "text" }, { Category: "Pesticides" }));
 });

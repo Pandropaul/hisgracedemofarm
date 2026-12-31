@@ -1,31 +1,31 @@
 "use client";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { db, must } from "@/lib/supabase";
+import { db, insertOnce, must } from "@/lib/supabase";
 import { n, today, type Rec } from "@/lib/calc";
 import { named, nextBatch, PAGES, sexOf, visible } from "@/lib/forms";
 import { loadPicks, type Picks } from "@/lib/picks";
 import ProductForm from "./ProductForm";
 import RecordFields, { fieldOptions } from "./RecordFields";
-import { btn, Field, input, Modal, useAction, type Dept, type Me, type Product } from "./ui";
+import { btn, isBoss, Field, input, Modal, useAction, type Dept, type Me, type Product } from "./ui";
 /** which menu item each dropdown's new choices belong to */
 export const TARGETS: Record<string, { page: string; form: string; name: string; what: string }> = {
   employee: { page: "Payroll", form: "Staff register", name: "Full name", what: "employee" }, customer: { page: "Customers & registers", form: "Customers & debts", name: "Buyer name", what: "customer" },
   supplier: { page: "Customers & registers", form: "Supplier", name: "Supplier name", what: "supplier" }, asset: { page: "Assets", form: "Asset register", name: "Description", what: "asset" }, ownasset: { page: "Assets", form: "Asset register", name: "Description", what: "asset" },
   item: { page: "Stock & transfers", form: "Stock in", name: "Item", what: "stock item" }, instock: { page: "Stock & transfers", form: "Stock in", name: "Item", what: "stock item" }, batchcode: { page: "Poultry", form: "Broiler batch", name: "Batch code", what: "poultry batch" },
-  mother: { page: "Livestock & plants", form: "Animal register", name: "Tag number", what: "female animal" }, tag: { page: "Livestock & plants", form: "Animal register", name: "Tag number", what: "animal" }, tagbatch: { page: "Livestock & plants", form: "Animal register", name: "Tag number", what: "animal" }
+  mother: { page: "Livestock & plants", form: "Animal register", name: "Tag number", what: "female animal" }, house: { page: "Poultry", form: "Poultry house", name: "House name", what: "poultry house" }, block: { page: "Tasks & harvest", form: "Plot", name: "Plot name", what: "plot" }, tag: { page: "Livestock & plants", form: "Animal register", name: "Tag number", what: "animal" }, tagbatch: { page: "Livestock & plants", form: "Animal register", name: "Tag number", what: "animal" }
 };
 type Ask = { kind: string; label: string; typed: string; done: (v: string) => void };
 type Ctx = { can: (kind: string | undefined, strict?: boolean) => boolean; text: (kind: string | undefined, label: string) => string; open: (a: Ask) => void; more: (kind?: string) => string[]; version: number };
 const Context = createContext<Ctx | null>(null);
 export const useAdder = () => useContext(Context);
 function RecordAdd({ ask, depts, onSaved }: { ask: Ask; depts: Dept[]; onSaved: (v: string) => void }) {
-  const t = TARGETS[ask.kind], [v, setV] = useState<Record<string, string>>({ [t.name]: ask.typed, ...(ask.kind === "mother" ? { Sex: "Female" } : {}) }), spec = PAGES[t.page][t.form].filter(f => visible(t.form, f, v)), [picks, setPicks] = useState<Picks>({}), { busy, run, note } = useAction();
+  const t = TARGETS[ask.kind], [v, setV] = useState<Record<string, string>>({ [t.name]: ask.typed, ...(ask.kind === "mother" ? { Sex: "Female" } : {}) }), spec = PAGES[t.page][t.form].filter(f => visible(t.form, f, v)), [picks, setPicks] = useState<Picks>({}), { busy, run, note, errors } = useAction(), [id] = useState(() => crypto.randomUUID());
   useEffect(() => { loadPicks().then(setPicks); }, []);
-  const value = (f: { name: string; type: string; required?: boolean }) => v[f.name] ?? (f.type === "date" && f.required ? today() : f.name === "Status" ? "Active" : "");
+  const value = (f: { name: string; type: string; required?: boolean }) => v[f.name] ?? (f.type === "date" && f.required && !/Expected/.test(f.name) ? today() : f.name === "Status" || f.name === "Stage" ? "Active" : "");
   const save = (e: React.FormEvent) => { e.preventDefault(); run(async () => {
     const data: Record<string, string | number> = {}; for (const f of spec) { const x = value(f).trim(); if (x) data[f.name] = f.type === "number" ? n(x) : x; }
-    await must(db.from("records").insert({ form: t.form, data })); onSaved(String(data[t.name])); }); };
-  return <>{note}<p className="mb-3 text-sm text-slate-600">This is saved under <b>{t.page}, {named(t.form)}</b>, then chosen for you.</p><form onSubmit={save} className="grid gap-3 sm:grid-cols-2"><RecordFields form={t.form} spec={spec} value={value} change={(k, x) => setV(o => ({ ...o, [k]: x, ...(k === "Bird type" ? { "Batch code": nextBatch(x, picks.batchcode ?? []) } : k === "Animal type" && sexOf(x) ? { Sex: sexOf(x) } : {}) }))} options={f => fieldOptions(f, t.form, depts, picks, [] as Rec[], false, v)} /><div className="flex items-end"><button className={btn} disabled={busy}>Save {t.what}</button></div></form></>;
+    await insertOnce("records", { id, form: t.form, data }); onSaved(String(data[t.name])); }); };
+  return <>{note}<p className="mb-3 text-sm text-slate-600">This is saved under <b>{t.page}, {named(t.form)}</b>, then chosen for you.</p><form onSubmit={save} className="grid gap-3 sm:grid-cols-2"><RecordFields errors={errors} form={t.form} spec={spec} value={value} change={(k, x) => setV(o => ({ ...o, [k]: x, ...(k === "Bird type" ? { "Batch code": nextBatch(x, picks.batchall ?? []) } : k === "Animal type" && sexOf(x) ? { Sex: sexOf(x) } : {}) }))} options={f => fieldOptions(f, t.form, depts, picks, [] as Rec[], false, v)} /><div className="flex items-end"><button className={btn} disabled={busy}>Save {t.what}</button></div></form></>;
 }
 function NameAdd({ ask, save }: { ask: Ask; save: (v: string) => Promise<void> }) {
   const [v, setV] = useState(ask.typed), { busy, run, note } = useAction();
@@ -34,8 +34,8 @@ function NameAdd({ ask, save }: { ask: Ask; save: (v: string) => Promise<void> }
 export default function Adder({ me, depts, products, reload, children }: { me: Me; depts: Dept[]; products: Product[]; reload: () => Promise<void>; children: ReactNode }) {
   const [stack, setStack] = useState<Ask[]>([]), [extra, setExtra] = useState<Record<string, string[]>>({}), [version, setVersion] = useState(0);
   useEffect(() => { db.from("records").select("data").eq("form", "List option").is("deleted_at", null).limit(1000).then(({ data }) => { const m: Record<string, string[]> = {}; for (const r of data ?? []) (m[r.data.List] ??= []).push(r.data.Value); setExtra(m); }); }, []);
-  const boss = me.role !== "staff", owner = me.role === "owner";
-  const allowed = (k: string) => k === "dept" || k === "product" ? owner : boss || TARGETS[k]?.form === "Stock in";
+  const boss = isBoss(me), owner = me.role === "owner";
+  const allowed = (k: string) => k === "dept" || k === "product" ? owner : boss || (me.role === "storekeeper" && ["Stock in", "Supplier"].includes(TARGETS[k]?.form));
   const finish = (ask: Ask, v: string) => { setExtra(x => ({ ...x, [ask.kind]: [...new Set([...(x[ask.kind] ?? []), v])] })); setStack(s => s.filter(a => a !== ask)); setTimeout(() => ask.done(v), 30); setVersion(x => x + 1); };
   const ctx: Ctx = {
     can: (k, strict) => k && (TARGETS[k] || k === "dept" || k === "product") ? allowed(k) || !strict : !strict,

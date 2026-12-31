@@ -1,4 +1,4 @@
-export type Tx = { id: string; kind: "income" | "expense"; amount: number; entry_date: string; department_id: number | null; product_id: number | null; quantity: number | null; unit_price: number | null; category: string | null; payment_method: string | null; description: string | null; created_by: string; source_record: string | null; batch?: string | null; birds?: number | null; status?: "approved" | "pending" | "rejected" };
+export type Tx = { id: string; kind: "income" | "expense"; amount: number; entry_date: string; department_id: number | null; product_id: number | null; quantity: number | null; unit_price: number | null; category: string | null; payment_method: string | null; description: string | null; created_by: string; source_record: string | null; batch?: string | null; birds?: number | null; block?: string | null; overhead?: boolean; status?: "approved" | "pending" | "rejected" };
 export type Rec = { id: string; form: string; data: Record<string, string | number>; created_at?: string };
 export const n = (v: unknown) => Number(v) || 0;
 export const ugx = (v: number) => "UGX " + Math.round(v).toLocaleString("en-US");
@@ -63,11 +63,17 @@ export function batches(recs: Rec[], tx: Tx[] = [], on = today()) {
     const code = String(b["Batch code"]), acts = of(recs, "Batch activity").filter(a => same(a["Batch code"], code)), own = tx.filter(t => counted(t) && !t.source_record && same(t.batch, code));
     const sum = (k: string, f: (a: string) => boolean) => acts.filter(a => f(String(a.Activity))).reduce((t, a) => t + n(a[k]), 0);
     const placed = n(b["Chicks placed"]), died = sum("Birds", a => a === "Death"), sold = sum("Birds", a => a === "Sale") + own.reduce((a, t) => a + n(t.birds), 0);
-    const purchase = placed * n(b["Cost per bird"]), issued = of(recs, "Stock out").filter(s => same(s.Batch, code)).reduce((a, s) => a + n(s.Quantity) * (price[String(s.Item).trim().toLowerCase()] ?? 0), 0);
-    const other = sum("Amount", a => a !== "Sale" && a !== "Death") + own.filter(t => t.kind === "expense").reduce((a, t) => a + n(t.amount), 0);
+    const culled = sum("Birds", a => a === "Cull"), stage = String(b.Stage ?? "Active"), here = stage === "Planned" ? 0 : placed;
+    const purchase = here * n(b["Cost per bird"]), issued = of(recs, "Stock out").filter(s => same(s.Batch, code)).reduce((a, s) => a + n(s.Quantity) * (price[String(s.Item).trim().toLowerCase()] ?? 0), 0);
+    const other = sum("Amount", a => a !== "Sale") + own.filter(t => t.kind === "expense").reduce((a, t) => a + n(t.amount), 0);
     const cost = purchase + issued + other, sales = sum("Amount", a => a === "Sale") + own.filter(t => t.kind === "income").reduce((a, t) => a + n(t.amount), 0);
     const bird = String(b["Bird type"] ?? "Broilers"), age = b["Date placed"] ? days(String(b["Date placed"]), on) : 0;
-    return { code, bird, age, placed, died, sold, alive: placed - died - sold, purchase, issued, other, cost, sales, profit: sales - cost, mortality: placed ? (died / placed) * 100 : 0, costPerBird: placed - died > 0 ? cost / (placed - died) : 0 };
+    const alive = here - died - culled - sold, feedItems = new Set(of(recs, "Stock in").filter(i => i.Category === "Feed" && i.Unit === "kg").map(i => String(i.Item).trim().toLowerCase()));
+    const logged = sum("Feed (kg)", a => a === "Feed"), feed = logged || of(recs, "Stock out").filter(x => same(x.Batch, code) && feedItems.has(String(x.Item).trim().toLowerCase())).reduce((a, x) => a + n(x.Quantity), 0);
+    const weighed = acts.filter(a => n(a["Average weight (kg)"])).sort((x, y) => String(y.Date).localeCompare(String(x.Date)))[0], avg = n(weighed?.["Average weight (kg)"]);
+    const sales_ = acts.filter(a => a.Activity === "Sale"), soldKg = sales_.reduce((a, x) => a + (n(x["Total weight (kg)"]) || n(x.Birds) * avg), 0) + own.reduce((a, t) => a + n(t.birds) * avg, 0);
+    const kg = soldKg + alive * avg, ends = [...acts, ...of(recs, "Health record").filter(h => same(h["Animal tag or batch"], code)), ...of(recs, "Vaccination & deworming").filter(h => same(h["Animal or batch"], code))].filter(h => n(h["Withdrawal days"])).map(h => addDays(String(h.Date), n(h["Withdrawal days"]))).sort();
+    return { code, bird, stage, age: stage === "Planned" ? 0 : age, placed, died, culled, sold, alive, purchase, issued, other, cost, sales, profit: sales - cost, mortality: placed ? (died / placed) * 100 : 0, costPerBird: here - died - culled > 0 ? cost / (here - died - culled) : 0, feed, kg, fcr: feed && kg ? feed / kg : 0, costPerKg: kg ? cost / kg : 0, withdrawal: ends.at(-1) ?? "" };
   });
 }
 function stockCost(recs: Rec[]): [string, number][] { return stock(recs).map(s => [s.item.toLowerCase(), s.bought ? s.cost / s.bought : 0]); }
@@ -99,11 +105,28 @@ export function age(birth: unknown, on = today()) {
   const b = String(birth), y = +on.slice(0, 4) - +b.slice(0, 4);
   return on.slice(5) < b.slice(5) ? y - 1 : y;
 }
+export const addDays = (d: string, k: number) => new Date(Date.parse(d) + k * 86400000).toISOString().slice(0, 10);
 export const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 /** births and young for one animal: birth records plus anything from before it was registered */
 export function breeding(recs: Rec[], animal: Rec["data"]) {
   const tag = String(animal["Tag number"]).trim().toLowerCase(), list = of(recs, "Birth record").filter(b => String(b["Mother tag"]).trim().toLowerCase() === tag).sort((a, b) => String(b.Date).localeCompare(String(a.Date)));
   const sum = (k: string) => list.reduce((a, b) => a + n(b[k]), 0), male = n(animal["Earlier young, male"]) + sum("Males"), female = n(animal["Earlier young, female"]) + sum("Females");
   const young = n(animal["Earlier young, male"]) + n(animal["Earlier young, female"]) + sum("Born alive");
-  return { list, births: n(animal["Earlier births"]) + list.length, young, male, female, unknown: young - male - female, dead: sum("Born dead"), last: list[0]?.Date };
+  return { list, births: n(animal["Earlier births"]) + list.length, young, male, female, unknown: young - male - female, dead: sum("Born dead"), last: list[0]?.Date ?? animal["Last birth"] };
+}
+export const stageOf = (form: string, d: Rec["data"]) => String(d.Stage ?? (form === "Broiler batch" ? "Active" : d["Harvested on"] ? "Harvested" : "Planted"));
+/** what is left of each lot of an item, first to expire first */
+export function lots(recs: Rec[], item: string) {
+  const m: Record<string, { lot: string; qty: number; expiry: string }> = {};
+  for (const r of recs) { if ((r.form !== "Stock in" && r.form !== "Stock out") || String(r.data.Item).trim().toLowerCase() !== item.trim().toLowerCase()) continue;
+    const lot = String(r.data["Lot number"] ?? "").trim(), x = (m[lot.toLowerCase()] ??= { lot, qty: 0, expiry: "" });
+    if (r.form === "Stock in") { x.qty += n(r.data.Quantity); if (r.data["Expiry date"]) x.expiry = String(r.data["Expiry date"]); } else x.qty -= n(r.data.Quantity); }
+  return Object.values(m).filter(x => x.qty > 0).sort((a, b) => (a.expiry || "9").localeCompare(b.expiry || "9"));
+}
+/** each plot, what is on it, and the money linked to it */
+export function plots(recs: Rec[], tx: Tx[]) {
+  const cycles = recs.filter(r => r.form === "Harvest plan"), names = [...new Set([...of(recs, "Plot").map(p => String(p["Plot name"])), ...cycles.map(c => String(c.data.Field))])], price = Object.fromEntries(stockCost(recs));
+  return names.map(name => { const eq = (x: unknown) => String(x ?? "").trim().toLowerCase() === name.trim().toLowerCase(), live = cycles.filter(c => eq(c.data.Field) && stageOf(c.form, c.data) !== "Harvested"), own = tx.filter(t => trading(t) && eq(t.block));
+    const cost = own.filter(t => t.kind === "expense").reduce((a, t) => a + n(t.amount), 0) + of(recs, "Stock out").filter(x => eq(x.Block)).reduce((a, x) => a + n(x.Quantity) * (price[String(x.Item).trim().toLowerCase()] ?? 0), 0), income = own.filter(t => t.kind === "income").reduce((a, t) => a + n(t.amount), 0);
+    return { name, area: of(recs, "Plot").find(p => eq(p["Plot name"]))?.["Area (acres)"] ?? "", stage: live.length ? stageOf("Harvest plan", live[0].data) : "Fallow", crop: live.map(c => c.data.Crop).join(" + "), cost, income, profit: income - cost }; });
 }

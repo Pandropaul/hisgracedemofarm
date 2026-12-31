@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
-import { all, db, must } from "@/lib/supabase";
+import { all, db, insertOnce, must } from "@/lib/supabase";
 import { farmTips, season, sky, skyName, taskTips, weatherTips, type Forecast, type Place, type Tip } from "@/lib/advice";
-import { animals, assetValue, days, departments, liabilities, of, owed, stock, today, totals, ugx, type Rec, type Tx } from "@/lib/calc";
+import { stageOf, animals, assetValue, days, departments, liabilities, of, owed, stock, today, totals, ugx, type Rec, type Tx } from "@/lib/calc";
 import { forecast } from "@/lib/weather";
 import Scene from "./Scene";
 import { Badge, btn, Card, ghost, Stat, Table, useAction, type Dept } from "./ui";
@@ -17,12 +17,12 @@ export default function Dashboard({ depts, go, place }: { depts: Dept[]; go: (t:
   const now = today(), t = totals(d.tx), count = Object.entries(animals(d.recs, d.tx)).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]), max = Math.max(1, ...count.map(c => c[1]));
   const rank = { High: 0, Medium: 1, Low: 2 } as Record<string, number>;
   const tasks = d.recs.filter(r => r.form === "Task"), openTasks = tasks.filter(r => r.data.Status !== "Done").sort((a, b) => String(a.data["Due date"]).localeCompare(String(b.data["Due date"])) || rank[a.data.Priority] - rank[b.data.Priority]);
-  const harvests = of(d.recs, "Harvest plan").filter(h => !h["Harvested on"]).sort((a, b) => String(a["Expected harvest"]).localeCompare(String(b["Expected harvest"])));
+  const harvests = of(d.recs, "Harvest plan").filter(h => stageOf("Harvest plan", h) !== "Harvested").sort((a, b) => String(a["Expected harvest"]).localeCompare(String(b["Expected harvest"])));
   const next = harvests[0] ? days(now, String(harvests[0]["Expected harvest"])) : null;
   const tips: Tip[] = [...(w ? [...taskTips(d.recs, w), ...weatherTips(w)] : []), ...farmTips(d.recs, now, d.tx)], s = season(+now.slice(5, 7), 1, place)[0];
   for (const j of s.jobs) tips.push({ icon: "🌱", title: j, why: `${s.month} in ${place.name}: ${s.name.toLowerCase()}.`, priority: "Low" });
   const fresh = tips.filter(x => !openTasks.some(o => o.data.Title === x.title));
-  const add = (x: Tip) => run(async () => { await must(db.from("records").insert({ form: "Task", data: { Title: x.title, Priority: x.priority, "Due date": now, Status: "To do", Notes: x.why, ...(x.dept ? { Department: x.dept } : {}) } })); await load(); }, "Task added.");
+  const add = (x: Tip) => run(async () => { await insertOnce("records", { id: crypto.randomUUID(), form: "Task", data: { Title: x.title, Priority: x.priority, "Due date": now, Status: "To do", Notes: x.why, ...(x.dept ? { Department: x.dept } : {}) } }); await load(); }, "Task added.");
   const move = (x: Tip) => run(async () => { const r = d.recs.find(o => o.id === x.move!.id)!; await must(db.from("records").update({ data: { ...r.data, "Due date": x.move!.to } }).eq("id", r.id)); await load(); }, "Task moved.");
   const top = (label: string, value: ReactNode, foot: string, icon: string, tab: string) => <button onClick={() => go(tab)} className="rounded-3xl border border-white/60 bg-white/75 text-left shadow-lg backdrop-blur-md transition hover:bg-white/90"><div className="flex items-start justify-between p-4 pb-2"><div><div className="text-sm font-medium">{label}</div><div className="text-3xl font-bold tabular-nums">{value}</div></div><span className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-xl shadow" aria-hidden="true">{icon}</span></div><div className="flex justify-between rounded-b-3xl bg-white/60 px-4 py-2 text-sm text-slate-700"><span>{foot}</span><span aria-hidden="true">›</span></div></button>;
   return (<>{note}

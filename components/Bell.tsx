@@ -2,25 +2,27 @@
 import { useEffect, useRef, useState } from "react";
 import { db } from "@/lib/supabase";
 import { ugx, n } from "@/lib/calc";
-import type { Me } from "./ui";
+import { isBoss, type Me } from "./ui";
 type Note = { id: string; at: string; text: string; tab?: string };
 const what: Record<string, string> = { transactions: "entry", records: "record", products: "product", profiles: "user", documents: "document", delete_requests: "delete request", departments: "department", app_settings: "farm details" };
 export default function Bell({ me, go }: { me: Me; go: (t: string) => void }) {
   const [list, setList] = useState<Note[]>([]), [open, setOpen] = useState(false), [seen, setSeen] = useState(""), box = useRef<HTMLDivElement>(null), key = "seen-" + me.id;
   const load = async () => {
-    if (me.role === "owner") {
+    if (isBoss(me)) {
       const [log, people] = await Promise.all([db.from("audit_log").select("*").order("id", { ascending: false }).limit(30), db.from("profiles").select("id,full_name")]);
       const names = Object.fromEntries((people.data ?? []).map(p => [p.id, p.full_name]));
       setList((log.data ?? []).map(x => { const who = names[x.user_id] ?? "System", d = x.new_data ?? {}, old = x.old_data ?? {}; let text = `${who} ${x.action === "INSERT" ? "added a" : "changed a"} ${what[x.table_name] ?? "record"}`, tab = "Audit";
         if (!x.table_name) text = `${who} ${x.action === "SIGN IN" ? "signed in" : x.action === "TIMED OUT" ? "was signed out after no activity" : "signed out"}`;
-        else if (x.table_name === "transactions") { tab = "Entries"; text = `${who} ${x.action === "INSERT" ? "added" : d.deleted_at ? "deleted" : d.status !== old.status ? d.status : "changed"} ${d.kind === "income" ? "income" : "expense"} ${ugx(n(d.amount))}${d.description ? ": " + d.description : ""}`; if (d.status === "pending") { text += " (needs your approval)"; tab = "Approvals"; } }
+        else if (x.table_name === "transactions") { tab = "Entries"; text = `${who} ${x.action === "INSERT" ? "added" : d.deleted_at ? "deleted" : d.status !== old.status ? d.status : "changed"} ${d.kind === "income" ? "income" : "expense"} ${ugx(n(d.amount))}${d.description ? ": " + d.description : ""}`; if (d.status === "pending") { text += " (needs owner approval)"; tab = "Approvals"; } }
         else if (x.table_name === "records") text = `${who} ${x.action === "INSERT" ? "added" : d.deleted_at ? "deleted" : "updated"} ${d.form}`;
+        else if (x.table_name === "corrections") { tab = "Approvals"; text = x.action === "INSERT" ? `${who} asked for a correction: ${d.reason}` : `${who} ${d.status} a correction`; }
         else if (x.table_name === "delete_requests") { tab = "Approvals"; text = x.action === "INSERT" ? `${who} asked to delete an entry: ${d.reason}` : `${who} ${d.status} a delete request`; }
         else if (x.table_name === "products") { tab = "Prices"; text = `${who} ${x.action === "INSERT" ? "added" : "updated"} ${d.name}`; }
         return { id: String(x.id), at: x.at, text, tab }; }));
     } else {
       const { data } = await db.from("transactions").select("id,description,amount,status,decided_at").eq("created_by", me.id).not("decided_at", "is", null).order("decided_at", { ascending: false }).limit(20);
-      setList((data ?? []).map(x => ({ id: x.id + x.decided_at, at: x.decided_at, tab: "Entries", text: `Your expense ${ugx(n(x.amount))}${x.description ? ` (${x.description})` : ""} was ${x.status}` })));
+      const { data: fixes } = await db.from("corrections").select("id,reason,status,decided_at").eq("requested_by", me.id).not("decided_at", "is", null).order("decided_at", { ascending: false }).limit(20);
+      setList([...(fixes ?? []).map(x => ({ id: x.id, at: x.decided_at as string, tab: undefined as string | undefined, text: `Your correction (${x.reason}) was ${x.status}` })), ...(data ?? []).map(x => ({ id: x.id + x.decided_at, at: x.decided_at, tab: "Entries", text: `Your entry ${ugx(n(x.amount))}${x.description ? ` (${x.description})` : ""} was ${x.status}` }))].sort((a, b) => b.at.localeCompare(a.at)));
     }
   };
   useEffect(() => { setSeen(localStorage.getItem(key) ?? ""); load(); const t = setInterval(load, 60000); const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); }; document.addEventListener("mousedown", out); return () => { clearInterval(t); document.removeEventListener("mousedown", out); }; }, []);
