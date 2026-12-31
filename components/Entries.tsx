@@ -8,7 +8,7 @@ import { attach, openFile } from "@/lib/files";
 import { askedText, askFix } from "@/lib/fix";
 import DocPicker from "./DocPicker";
 import ProductForm from "./ProductForm";
-import { Badge, isBoss, Box, btn, Combo, ghost, input, Card, Field, Modal, Table, useAction, type Dept, type Me, type Product } from "./ui";
+import { Badge, DateInput, isBoss, Box, btn, Combo, ghost, input, Card, Field, Modal, Table, useAction, type Dept, type Me, type Product } from "./ui";
 type Row = Tx & { documents: { storage_path: string }[]; delete_requests: { status: string }[] };
 const blank = (kind = "income") => ({ entry_date: today(), kind, item: "", dept: "", quantity: "1", unit_price: "", category: kind === "income" ? "Sales" : "", payment_method: "Cash", notes: "", batch: "", birds: "", block: "", reason: "" });
 const queue = () => JSON.parse(localStorage.getItem("queue") || "[]") as Record<string, unknown>[];
@@ -45,9 +45,9 @@ export default function Entries({ me, depts, products, reload, onReceipt }: { me
   const save = (ev: React.FormEvent) => {
     ev.preventDefault();
     if (product && !price) return setMsg(owner ? `Set a price for ${product.name} first, under Prices.` : `The owner must set a price for ${product.name} first.`);
-    if (!(amount > 0)) return setMsg("Enter a quantity and a unit cost above zero.");
+    if (!(amount > 0)) { const why = "Enter an amount above zero"; return setMsg("Enter a quantity and a unit price above zero.", { ...(Number(f.quantity) > 0 ? {} : { quantity: why }), ...(price > 0 ? {} : { unit_price: why }) }); }
     const dept = product?.department_id ?? depts.find(d => d.name === f.dept)?.id;
-    if (!dept) return setMsg("Choose a department.");
+    if (!dept) return setMsg("Choose a department.", { department_id: "Choose a department" });
     const description = product ? f.notes : f.item.trim() + (f.notes ? " — " + f.notes : "");
     const t = { entry_date: f.entry_date, kind: f.kind, product_id: product?.id ?? null, department_id: dept, quantity: Number(f.quantity), unit_price: price, amount, category: f.category, payment_method: f.payment_method, description, batch: hasBatch ? f.batch : null, birds: hasBatch && income ? Number(birds) || 0 : null, block: hasPlot ? f.block : null, overhead: !hasBatch && !hasPlot };
     if (fixing && !f.reason.trim()) return setMsg("Say why this entry needs correcting.");
@@ -90,10 +90,10 @@ export default function Entries({ me, depts, products, reload, onReceipt }: { me
     {boss && <Card>This month: income <b>{ugx(month.income)}</b>, expenditure <b>{ugx(month.expense)}</b>, profit <b>{ugx(month.profit)}</b>{pending > 0 && <> · <Badge tone="amber">{pending} waiting for approval, not yet counted</Badge></>}</Card>}
     <Card title={fixing ? "Correct entry" : edit ? "Edit entry" : "New entry"} action={<div className="flex gap-1">{(["income", "expense"] as const).map(k => <button key={k} type="button" aria-pressed={f.kind === k} disabled={!!edit} className={f.kind === k ? "rounded-full bg-yellow-300 px-4 py-1.5 font-semibold" : ghost} onClick={() => setF(blank(k))}>{k === "income" ? "Income" : "Expense"}</button>)}</div>}>
       <form onSubmit={save} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Date" error={errors.entry_date}><input type="date" required max={today()} className={input} value={f.entry_date} onChange={e => set("entry_date")(e.target.value)} /></Field>
-        <Box label={income ? "Product or item *" : "Item paid for *"}><Combo kind={income ? "product" : "expenseitem"} label={income ? "Product or item" : "Item paid for"} required value={f.item} onChange={set("item")} options={items} /></Box>
-        <Field label={`Quantity${product ? ` (${product.unit})` : ""} *`}><input type="number" min="0" step="any" required className={input} value={f.quantity} onChange={e => set("quantity")(e.target.value)} /></Field>
-        <Field label={`Unit ${income ? "price" : "cost"} (UGX) *`}><input type="number" min="0" step="any" required className={input} readOnly={!!product} value={product ? price : f.unit_price} onChange={e => set("unit_price")(e.target.value)} /></Field>
+        <Field label="Date" error={errors.entry_date}><DateInput required max={today()} value={f.entry_date} onChange={set("entry_date")} /></Field>
+        <Box label={income ? "Product or item *" : "Item paid for *"} error={errors.product_id}><Combo kind={income ? "product" : "expenseitem"} label={income ? "Product or item" : "Item paid for"} required value={f.item} onChange={set("item")} options={items} /></Box>
+        <Field label={`Quantity${product ? ` (${product.unit})` : ""} *`} error={errors.quantity}><input type="number" min="0" step="any" required className={input} value={f.quantity} onChange={e => set("quantity")(e.target.value)} /></Field>
+        <Field label={`Unit ${income ? "price" : "cost"} (UGX) *`} error={errors.unit_price}><input type="number" min="0" step="any" required className={input} readOnly={!!product} value={product ? price : f.unit_price} onChange={e => set("unit_price")(e.target.value)} /></Field>
         <Field label="Total amount (UGX)" error={errors.amount}><input readOnly tabIndex={-1} className={`${input} font-bold`} value={amount.toLocaleString("en-US")} /></Field>
         {product ? <Field label="Department"><input readOnly className={input} value={depts.find(d => d.id === product.department_id)?.name ?? ""} /></Field> : <Box label="Department *" error={errors.department_id}><Combo kind="dept" label="Department" strict required value={f.dept} onChange={set("dept")} options={depts.map(d => d.name)} /></Box>}
         <Box label="Category *" error={errors.category}><Combo kind={income ? "incomecat" : "expensecat"} label="Category" required value={f.category} onChange={set("category")} options={cats} /></Box>

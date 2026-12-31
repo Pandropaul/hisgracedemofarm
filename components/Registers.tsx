@@ -11,7 +11,7 @@ import DocPicker from "./DocPicker";
 import AnimalCard from "./AnimalCard";
 import { useAdder } from "./Adder";
 import RecordFields, { fieldOptions, money } from "./RecordFields";
-import { Badge, isBoss, btn, ghost, input, Card, Field, Modal, Table, useAction, type Dept, type Me } from "./ui";
+import { Badge, isBoss, btn, ghost, DateInput, input, Card, Field, Modal, Table, useAction, type Dept, type Me } from "./ui";
 const PHOTOS = ["Broiler batch", "Batch activity", "Stock in", "Stock out", "Health record", "Crop production"];
 type Row = Rec & { created_by?: string; documents?: { storage_path: string }[] };
 export default function Registers({ page, me, depts }: { page: string; me: Me; depts: Dept[] }) {
@@ -51,7 +51,7 @@ export default function Registers({ page, me, depts }: { page: string; me: Me; d
     if (extra[0].trim()) data[extra[0].trim()] = extra[1];
     if (form === "Salaries & wages") data["Net pay"] = netPay(data);
     if (form === "Batch activity" && data.Activity === "Feed" && !(n(data.Amount) > 0) && !(n(data["Feed (kg)"]) > 0)) return setMsg("Enter the feed in kg.", { "Feed (kg)": "Enter the feed in kg" });
-    if (fixing && !reason.trim()) return setMsg("Say why this record needs correcting.");
+    if (fixing && !reason.trim()) return setMsg("Say why this record needs correcting.", { reason: "Say why this record needs correcting" });
     run(async () => {
       if (edit && fixing) await askFix(me, "records", edit.id, reason.trim(), data);
       else if (edit) await must(db.from("records").update({ data }).eq("id", edit.id));
@@ -80,11 +80,11 @@ export default function Registers({ page, me, depts }: { page: string; me: Me; d
     {page === "Tasks & harvest" && boss && form !== "Task" && <Card title="Plots: what is growing and what it has cost"><Table empty="Add a plot or a crop cycle below." head={["Plot", "Area (acres)", "Stage", "Crop", "Cost", "Income", "Profit"]} rows={plots(recs, tx).map(p => [p.name, p.area, p.stage, p.crop, ugx(p.cost), ugx(p.income), ugx(p.profit)])} /></Card>}
     {canAdd && <Card title={fixing ? `Correct: ${named(form)}` : edit ? `Edit: ${named(form)}` : request ? "Issue an approved request" : named(form)}>
       <form onSubmit={save} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <RecordFields errors={errors} old={!!edit} form={form} spec={spec} value={value} change={change} options={f => fieldOptions(f, form, depts, picks, recs, boss, v)} />
+        <RecordFields errors={errors} was={edit ? Object.fromEntries(Object.entries(edit.data).map(([k, x]) => [k, String(x)])) : {}} form={form} spec={spec} value={value} change={change} options={f => fieldOptions(f, form, depts, picks, recs, boss, v)} />
         <Field label="Extra field name (optional)"><input className={input} value={extra[0]} onChange={e => setExtra([e.target.value, extra[1]])} /></Field>
         <Field label="Extra value"><input className={input} value={extra[1]} onChange={e => setExtra([extra[0], e.target.value])} /></Field>
         {!edit && PHOTOS.includes(form) && <DocPicker file={doc} onFile={setDoc} />}
-        {fixing && <Field label="Reason for the correction *"><input required className={input} value={reason} onChange={e => setReason(e.target.value)} /></Field>}
+        {fixing && <Field label="Reason for the correction *" error={errors.reason}><input required className={input} value={reason} onChange={e => setReason(e.target.value)} /></Field>}
         <div className="flex items-end gap-2"><button className={btn} disabled={busy}>{fixing ? (me.role === "owner" ? "Save correction" : "Ask for correction") : edit ? "Save changes" : form === "Stock request" ? "Send request" : "Save record"}</button>{(edit || request) && <button type="button" className={ghost} onClick={reset}>Cancel</button>}</div>
       </form>
       {warn && <p className="mt-3 rounded-xl bg-amber-100 px-3 py-2 text-sm text-amber-900">⚠️ {warn} You can still save it.</p>}
@@ -103,7 +103,7 @@ export default function Registers({ page, me, depts }: { page: string; me: Me; d
         {(canEdit || !EDITABLE.includes(form)) && form !== "Stock request" && form !== "Task" || (canEdit && form === "Task") ? <button className={ghost} onClick={() => { reset(); setEdit(r); setV({ ...Object.fromEntries(Object.entries(r.data).map(([k, x]) => [k, String(x)])), ...(r.data.Shared ? { [r.data.Department === "Poultry" ? "Batch" : "Block"]: r.data.Department === "Poultry" ? NO_BATCH : NO_PLOT } : {}) }); scrollTo(0, 0); }}>{EDITABLE.includes(form) ? "Edit" : "Correct"}</button> : null}
         {me.role === "owner" ? <button className={ghost} onClick={() => remove(r.id)}>Delete</button> : !EDITABLE.includes(form) && form !== "Stock request" && <button className={ghost} onClick={() => askRemove(r.id)}>Ask to remove</button>}</>}
         {(r.documents ?? []).map((x, i) => <button key={x.storage_path} className={ghost} onClick={() => run(() => openFile(x.storage_path), "")}>File {i + 1}</button>)}</div>])} /></Card>
-    {moving && <Modal title={`Move ${moving.r.data["Batch code"] ?? `${moving.r.data.Crop} on ${moving.r.data.Field}`} to ${moving.to}`} onClose={() => setMoving(null)}>{note}<Field label={moving.to === "Active" ? "Date the birds were placed" : moving.to === "Planted" ? "Date planted" : "Date"} error={errors.Date}><input type="date" className={input} max={today()} value={moving.date} onChange={e => setMoving({ ...moving, date: e.target.value })} /></Field><p className="my-3 text-sm text-slate-600">Stages only move forward, so check before you continue.{moving.to === "Closed" ? " After closing, nothing more can be recorded on this batch except moving its litter." : ""}</p><button className={btn} disabled={busy} onClick={advance}>Move to {moving.to}</button></Modal>}
+    {moving && <Modal title={`Move ${moving.r.data["Batch code"] ?? `${moving.r.data.Crop} on ${moving.r.data.Field}`} to ${moving.to}`} onClose={() => setMoving(null)}>{note}<Field label={moving.to === "Active" ? "Date the birds were placed" : moving.to === "Planted" ? "Date planted" : "Date"} error={errors.Date}><DateInput max={today()} value={moving.date} onChange={x => setMoving({ ...moving, date: x })} /></Field><p className="my-3 text-sm text-slate-600">Stages only move forward, so check before you continue.{moving.to === "Closed" ? " After closing, nothing more can be recorded on this batch except moving its litter." : ""}</p><button className={btn} disabled={busy} onClick={advance}>Move to {moving.to}</button></Modal>}
     {look && <AnimalCard animal={look} recs={recs} onClose={() => setLook(null)} onBirth={() => { setLook(null); setForm("Birth record"); setEdit(null); setV({ "Mother tag": String(look.data["Tag number"]), "Count young as": youngOf(String(look.data["Animal type"])) }); scrollTo(0, 0); }} />}
   </>);
 }

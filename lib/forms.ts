@@ -61,11 +61,11 @@ export function needed(form: string, f: Field, v: Record<string, string>) {
 }
 const PAST = ["Date", "Pay date", "Date of birth", "Purchase date", "Invoice date", "Last birth"];
 /** earliest and latest day a date box accepts */
-export function dateRange(form: string, f: Field, v: Record<string, string>, today: string, old = false): { min?: string; max?: string } {
+export function dateRange(form: string, f: Field, v: Record<string, string>, today: string): { min?: string; max?: string } {
   if (f.name === "Date placed") return v.Stage === "Planned" ? {} : { max: today };
   if (f.name === "Planted date") return v.Stage === "Prepared" ? {} : { max: today };
   if (PAST.includes(f.name)) return { max: today, ...(f.name === "Last birth" && v["Date of birth"] ? { min: v["Date of birth"] } : {}) };
-  if (f.name === "Expected birth" || (f.name === "Due date" && form === "Task")) return old ? {} : { min: today };
+  if (f.name === "Expected birth" || (f.name === "Due date" && form === "Task")) return { min: today };
   const after = ({ "Expected harvest": "Planted date", "Expected sale": "Date placed" } as Record<string, string>)[f.name];
   if (after || ["Next due", "Next service", "Follow-up date", "Expiry date"].includes(f.name)) return { min: v[after ?? "Date"] || today };
   if (f.name === "Due date") return { min: v["Invoice date"] || v.Date || undefined };

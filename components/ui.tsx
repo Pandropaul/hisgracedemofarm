@@ -1,6 +1,6 @@
 "use client";
 import { useAdder } from "./Adder";
-import { isValidElement, useMemo, useRef, useState, type ReactNode } from "react";
+import { isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 export type Me = { id: string; full_name: string; role: "owner" | "manager" | "storekeeper" | "staff"; active: boolean; job_title?: string | null; assigned?: string[] };
 export const isBoss = (m: Me) => m.role === "owner" || m.role === "manager";
 export type Dept = { id: number; name: string };
@@ -11,8 +11,36 @@ export const btn = "rounded-full bg-green-900 px-4 py-2 font-medium text-white t
 export const ghost = "whitespace-nowrap rounded-full border border-green-900/20 bg-white px-3 py-1.5 text-sm text-green-900 hover:bg-yellow-100";
 export const Card = ({ children, title, action }: { children: ReactNode; title?: string; action?: ReactNode }) => (
   <section className="mb-4 rounded-2xl border border-green-900/10 bg-white p-4 shadow-sm">{(title || action) && <div className="mb-3 flex items-center justify-between gap-2"><h3 className="text-lg font-semibold text-green-900">{title}</h3>{action}</div>}{children}</section>);
-const Bad = ({ children }: { children?: string }) => children ? <p role="alert" className="mt-1 text-sm font-medium text-red-700">{children}</p> : null;
-export const Field = ({ label, error, children }: { label: string; error?: string; children: ReactNode }) => <div className={`block text-sm text-slate-600 ${error ? "rounded-xl bg-red-50 p-2 ring-2 ring-red-300" : ""}`}><label>{label}<div className="mt-1 text-base text-slate-900">{children}</div></label><Bad>{error}</Bad></div>;
+type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+const nice = (d: string) => new Date(d + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+/** says in plain words why a box was refused */
+function problem(c: Control, label: string) {
+  const v = c.validity, i = c as HTMLInputElement, name = label.replace(/ \*$/, "");
+  if (v.badInput) return i.type === "date" ? "This date is not complete" : "Enter a number";
+  if (v.valueMissing) return `${name} is required`;
+  if (v.rangeUnderflow) return i.type === "date" ? `Choose ${nice(i.min)} or later` : `Must be ${i.min} or more`;
+  if (v.rangeOverflow) return i.type === "date" ? `Choose ${nice(i.max)} or earlier` : `Must be ${i.max} or less`;
+  if (v.tooShort) return `Use at least ${i.minLength} characters`;
+  return v.typeMismatch ? "Check this email address" : "Check this";
+}
+function Holder({ label, error, wrap, children }: { label: string; error?: string; wrap: boolean; children: ReactNode }) {
+  const [own, setOwn] = useState(""), box = useRef<HTMLDivElement>(null), msg = own || error;
+  // clears itself as soon as the box is right, whichever way it was filled
+  useEffect(() => { if (own && box.current?.querySelector<Control>("input,select,textarea")?.validity.valid) setOwn(""); });
+  const look = (e: { target: EventTarget }) => { const c = e.target as Control; if (!c.validity) return; if (c.validity.valid) setOwn(""); else if (own || (c as HTMLInputElement).type === "date" && c.value) setOwn(problem(c, label)); };
+  const body = <><span className={msg ? "font-semibold text-red-700" : ""}>{msg && <span aria-hidden="true">❗ </span>}{label}</span><div className="mt-1 text-base text-slate-900">{children}</div></>;
+  return <div ref={box} data-label={label} data-bad={msg ? "" : undefined} onInvalidCapture={e => { e.preventDefault(); setOwn(problem(e.target as Control, label)); }} onInput={look} onBlur={look} className="block text-sm text-slate-600">
+    {wrap ? <label>{body}</label> : body}{msg && <p role="alert" className="mt-1 text-sm font-semibold text-red-700">{msg}</p>}</div>;
+}
+export const Field = (p: { label: string; error?: string; children: ReactNode }) => <Holder wrap {...p} />;
+/** like Field, for controls that hold their own label (dropdowns) */
+export const Box = (p: { label: string; error?: string; children: ReactNode }) => <Holder wrap={false} {...p} />;
+/** A date box whose calendar greys out days that do not apply. An older saved date may stay only while it is left alone. */
+export function DateInput({ value, onChange, min, max, required, was, label }: { value: string; onChange: (v: string) => void; min?: string; max?: string; required?: boolean; was?: string; label?: string }) {
+  const [open, setOpen] = useState(false), lock = open || !was || value !== was;
+  return <input type="date" aria-label={label} required={required} className={input} value={value} min={lock ? min : undefined} max={lock ? max : undefined} onChange={e => onChange(e.target.value)}
+    onPointerDown={() => setOpen(true)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onClick={e => { try { e.currentTarget.showPicker(); } catch { /* the browser shows its own */ } }} />;
+}
 export const Stat = ({ label, value, tone = "" }: { label: string; value: ReactNode; tone?: "green" | "yellow" | "" }) => (
   <div className={`rounded-2xl p-4 shadow-sm ${tone === "green" ? "bg-green-900 text-white" : tone === "yellow" ? "bg-yellow-300" : "border border-green-900/10 bg-white"}`}><div className="text-sm opacity-80">{label}</div><div className="text-xl font-bold tabular-nums">{value}</div></div>);
 export const Badge = ({ children, tone }: { children: ReactNode; tone: "red" | "amber" | "green" | "blue" }) => <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${{ red: "bg-red-100 text-red-800", amber: "bg-amber-100 text-amber-900", green: "bg-green-100 text-green-900", blue: "bg-blue-100 text-blue-900" }[tone]}`}>{children}</span>;
@@ -68,13 +96,11 @@ export function Table({ head, rows, empty = "Nothing recorded yet.", tools = tru
 }
 /** runs an action once, shows success or the database's error message */
 export function useAction() {
-  const [msg, setText] = useState(""), [busy, setBusy] = useState(false), [errors, setErrors] = useState<Record<string, string>>({});
-  const setMsg = (m: string, fields: Record<string, string> = {}) => { setText(m); setErrors(fields); };
+  const [msg, setText] = useState(""), [busy, setBusy] = useState(false), [errors, setErrors] = useState<Record<string, string>>({}), [good, setGood] = useState(false);
+  const setMsg = (m: string, fields: Record<string, string> = {}, ok = false) => { setText(m); setErrors(fields); setGood(ok); };
   const run = async (fn: () => Promise<unknown>, ok = "Saved.") => {
     setBusy(true); setMsg("");
-    try { await fn(); setMsg(ok); return true; } catch (e) { setMsg((e as Error).message, (e as { fields?: Record<string, string> }).fields); return false; } finally { setBusy(false); }
+    try { await fn(); setMsg(ok, {}, true); return true; } catch (e) { setMsg((e as Error).message, (e as { fields?: Record<string, string> }).fields); return false; } finally { setBusy(false); }
   };
-  return { msg, setMsg, errors, busy, run, note: msg ? <p role="status" className="mb-3 rounded-xl bg-yellow-100 px-3 py-2 text-sm">{msg}</p> : null };
+  return { msg, setMsg, errors, busy, run, note: msg ? (good ? <p role="status" className="mb-3 rounded-xl bg-green-100 px-4 py-2.5 text-sm font-medium text-green-900 ring-1 ring-green-300">✓ {msg}</p> : <p role="status" className="sticky top-2 z-40 mb-3 rounded-xl bg-red-600 px-4 py-3 font-semibold text-white shadow-lg"><span aria-hidden="true" className="mr-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white align-middle text-base font-black text-red-600">!</span>{msg}</p>) : null };
 }
-/** like Field, for controls that hold their own label (dropdowns) */
-export const Box = ({ label, error, children }: { label: string; error?: string; children: ReactNode }) => <div className={`block text-sm text-slate-600 ${error ? "rounded-xl bg-red-50 p-2 ring-2 ring-red-300" : ""}`}>{label}<div className="mt-1 text-base text-slate-900">{children}</div><Bad>{error}</Bad></div>;
