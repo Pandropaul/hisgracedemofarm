@@ -9,12 +9,13 @@ export default function Auth({ recovery, notice, onDone }: { recovery: boolean; 
     e.preventDefault();
     if (recovery) {
       if (pw.length < 8 || pw !== again) return setMsg("Passwords must match and have 8 or more characters.");
-      run(async () => { await must(db.auth.updateUser({ password: pw })); history.replaceState(null, "", "/"); onDone(); }, "Password changed.");
+      run(async () => { if (!(await db.auth.getSession()).data.session) throw new Error("This reset link has expired or was already used. Ask for a new one from the sign-in page."); await must(db.auth.updateUser({ password: pw })); await db.auth.signOut({ scope: "others" }).catch(() => {}); history.replaceState(null, "", "/"); onDone(); }, "Password changed.");
     } else run(async () => { await must(db.auth.signInWithPassword({ email: email.trim(), password: pw })); await db.rpc("log_access", { event: "SIGN IN" }); onDone(); }, "");
   };
   const forgot = () => {
     if (!email.trim()) return setMsg("Type your email first, then press Forgot password.");
-    run(() => must(db.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin })), "If that email has an account, a reset link has been sent. Check spam too.");
+    run(async () => { const { error } = await db.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin }); if (!error) return;
+      const m = error.message; throw new Error(/not authorized|sending/i.test(m) ? "The app could not send an email to this address. Ask the farm owner to set a new password for you, under Users." : /rate|seconds|too many/i.test(m) || error.status === 429 ? "Too many reset emails were asked for. Wait an hour, or ask the farm owner to set a new password for you, under Users." : m); }, "If that email has an account, a reset link was sent. Check spam too. If nothing comes in 5 minutes, ask the farm owner to set a new password for you.");
   };
   return (
     <main className="flex min-h-screen items-center justify-center p-4">

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { db } from "@/lib/supabase";
+import { arrived, db } from "@/lib/supabase";
 import { PAGES } from "@/lib/forms";
 import Auth from "@/components/Auth";
 import Dashboard from "@/components/Dashboard";
@@ -51,7 +51,9 @@ export default function Page() {
   };
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-    if (location.hash.includes("type=recovery")) setState("recovery"); else start();
+    if (arrived.includes("type=recovery")) setState("recovery");
+    else if (/error_code=|error=access_denied/.test(arrived)) { history.replaceState(null, "", "/"); setNotice("This reset link has expired or was already used. Type your email and press Forgot password for a new one, or ask the owner to set a new password for you."); setState("out"); }
+    else start();
     // signing out in one tab signs out the others
     const { data } = db.auth.onAuthStateChange(e => { if (e === "SIGNED_OUT") setState(s => s === "in" ? "out" : s); });
     return () => data.subscription.unsubscribe();

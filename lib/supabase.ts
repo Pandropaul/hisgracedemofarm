@@ -1,6 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 export const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://mtfksgheqhriljhdhnjq.supabase.co";
 export const KEY = process.env.NEXT_PUBLIC_SUPABASE_KEY || "sb_publishable_cZqyX02lDo6dXFJZj_n2Tg_TF9kA1RG";
+/** the address as the page opened. The sign-in library wipes it within moments, so a password-reset link is read from here. */
+export const arrived = typeof location === "undefined" ? "" : location.hash + location.search;
 export const db = createClient(URL_, KEY);
 /** an error from the database, with the message for each field that is wrong */
 export class DataError extends Error { constructor(message: string, public fields: Record<string, string> = {}, public code = "") { super(message); } }
