@@ -4,30 +4,49 @@ export type Sky = "sun" | "cloud" | "rain" | "storm";
 export const sky = (code: number): Sky => code >= 95 ? "storm" : code >= 51 ? "rain" : code >= 2 ? "cloud" : "sun";
 export const skyName = { sun: "Sunny", cloud: "Cloudy", rain: "Rain", storm: "Thunderstorms" };
 const MONTHS = "January,February,March,April,May,June,July,August,September,October,November,December".split(",");
-/** Usual pattern around Kampala: rains March to May and September to November. */
-const PLAN: [string, Sky, string[]][] = [
-  ["Dry season", "sun", ["Sun-dry coffee, maize and beans on clean tarpaulins", "Mulch bananas and coffee to hold moisture", "Repair buildings, fences and water tanks"]],
-  ["Dry, rains approaching", "cloud", ["Clear and plough fields for first-season planting", "Buy maize and bean seed and fertiliser", "Clean drainage channels and gutters"]],
-  ["First rains begin", "rain", ["Plant maize and beans as soon as the rains settle", "Transplant coffee, fruit and tree seedlings", "Keep poultry litter dry"]],
-  ["Main rains", "rain", ["Weed and top-dress maize", "Scout for pests such as fall armyworm", "Deworm goats and cattle"]],
-  ["Rains easing", "rain", ["Finish second weeding", "Fill water tanks before the dry months", "Watch coffee and bananas for disease"]],
-  ["Dry season begins", "sun", ["Harvest beans and early maize", "Cut and ensile maize for silage", "Prepare drying space and storage sacks"]],
-  ["Dry season", "sun", ["Dry and store maize well before milling", "Mulch and irrigate the urban garden", "Make hay and silage for livestock"]],
-  ["Dry, rains approaching", "cloud", ["Prepare land for second-season planting", "Buy seed and fertiliser early", "Repair poultry house roofs"]],
-  ["Second rains begin", "rain", ["Plant second-season maize and beans", "Plant bananas and fruit trees", "Vaccinate poultry before the wet months"]],
-  ["Main rains", "rain", ["Weed and top-dress crops", "Keep animal housing dry and check for foot rot", "Control ticks"]],
-  ["Rains easing", "rain", ["Begin picking ripe coffee", "Store rainwater", "Plan broiler batches for festive sales"]],
-  ["Dry season begins", "sun", ["Harvest and sun-dry coffee, maize and beans", "Sell broilers and goats for the festive season", "Mulch bananas"]]
-];
-export const season = (month: number, count = 3) => Array.from({ length: count }, (_, i) => { const m = (month - 1 + i) % 12; return { month: MONTHS[m], name: PLAN[m][0], sky: PLAN[m][1], jobs: PLAN[m][2] }; });
-export type Tip = { icon: string; title: string; why: string; priority: "High" | "Medium" | "Low"; dept?: string };
+export type Place = { name: string; lat: number; lon: number; rain?: number[] };
+export const HOME: Place = { name: "Nsasa, Wakiso", lat: 0.397, lon: 32.69 };
+/** places to pick without searching */
+export const PLACES: Place[] = [HOME, ...("Kampala 0.35 32.58,Wakiso 0.40 32.46,Mukono 0.35 32.76,Entebbe 0.05 32.46,Luweero 0.85 32.47,Jinja 0.42 33.20,Masaka -0.33 31.73,Mubende 0.56 31.40,Mbarara -0.61 30.65,Kabale -1.25 29.99,Kasese 0.18 30.08,Fort Portal 0.67 30.28,Hoima 1.43 31.35,Masindi 1.67 31.72,Mbale 1.08 34.18,Tororo 0.69 34.18,Kapchorwa 1.40 34.45,Soroti 1.71 33.61,Lira 2.25 32.90,Gulu 2.77 32.30,Kitgum 3.28 32.89,Arua 3.02 30.91,Moroto 2.53 34.67".split(",").map(x => { const p = x.split(" "), lon = +p.pop()!, lat = +p.pop()!; return { name: p.join(" "), lat, lon }; }))];
+/** which months are wet: from the place's own rainfall, or the usual Ugandan pattern when that is not known */
+export function wetMonths(p: Place = HOME): boolean[] {
+  if (p.rain?.length === 12) { const mean = p.rain.reduce((a, b) => a + b, 0) / 12; return p.rain.map(r => r >= Math.max(40, mean)); }
+  const wet = p.lat >= 2 ? [4, 5, 6, 7, 8, 9, 10] : [3, 4, 5, 9, 10, 11];
+  return Array.from({ length: 12 }, (_, i) => wet.includes(i + 1));
+}
+type Phase = [string, Sky, string[]];
+const PHASES: Record<"begin" | "main" | "easing" | "dryStart" | "dry" | "soon", Phase> = {
+  soon: ["Dry, rains approaching", "cloud", ["Clear and plough fields ready for planting", "Buy seed and fertiliser early", "Clean drainage channels and repair animal house roofs"]],
+  begin: ["Rains begin", "rain", ["Plant maize and beans once the rains settle", "Transplant coffee, bananas, fruit and tree seedlings", "Vaccinate poultry and keep the litter dry"]],
+  main: ["Main rains", "rain", ["Weed and top-dress crops", "Scout for pests such as fall armyworm", "Control ticks and check animals for foot rot"]],
+  easing: ["Rains easing", "rain", ["Finish weeding and check crops for disease", "Fill water tanks before the dry months", "Get drying space and storage sacks ready"]],
+  dryStart: ["Dry season begins", "sun", ["Harvest and sun-dry maize, beans and coffee", "Cut fodder and make silage or hay", "Mulch bananas and coffee to hold moisture"]],
+  dry: ["Dry season", "sun", ["Irrigate the garden and nursery", "Check that animals and birds have enough water", "Repair buildings, fences and water tanks"]]
+};
+export const season = (month: number, count = 3, place: Place = HOME) => { const wet = wetMonths(place); return Array.from({ length: count }, (_, i) => {
+  const m = (month - 1 + i) % 12, before = wet[(m + 11) % 12], after = wet[(m + 1) % 12];
+  const p = PHASES[wet[m] ? (!before ? "begin" : !after ? "easing" : "main") : after ? "soon" : before ? "dryStart" : "dry"];
+  return { month: MONTHS[m], name: p[0], sky: p[1], jobs: p[2], rain: place.rain?.[m] }; }); };
+export type Tip = { icon: string; title: string; why: string; priority: "High" | "Medium" | "Low"; dept?: string; move?: { id: string; to: string } };
+const outdoors = /spray|dry|harvest|fertili|top.?dress|mow|hay|silage|paint/i;
+const nice = (d: string) => new Date(d + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+/** open tasks that need dry weather but fall on a wet day, with a better day when there is one */
+export function taskTips(recs: Rec[], f: Forecast): Tip[] {
+  const wet = (i: number) => f.precipitation_probability_max[i] >= 60 || f.precipitation_sum[i] >= 10;
+  return recs.filter(r => r.form === "Task" && r.data.Status !== "Done" && outdoors.test(String(r.data.Title))).flatMap(r => {
+    const at = f.time.indexOf(String(r.data["Due date"])); if (at < 0 || !wet(at)) return [];
+    const to = f.time.find((_, i) => i !== at && i > 0 && !wet(i));
+    return [{ icon: "📅", title: to ? `Move "${r.data.Title}" to ${nice(to)}` : `Wait to do "${r.data.Title}"`, why: `Rain is likely on ${nice(f.time[at])} (${f.precipitation_probability_max[at]}%).`, priority: "High" as const, move: to ? { id: r.id, to } : undefined }];
+  });
+}
 export function weatherTips(f: Forecast): Tip[] {
-  const wet = f.time.filter((_, i) => i < 3 && f.precipitation_probability_max[i] >= 60), dry = f.precipitation_probability_max.slice(0, 5).every(p => p < 40), hot = Math.max(...f.temperature_2m_max.slice(0, 3)) >= 31, heavy = f.precipitation_sum.slice(0, 3).some(x => x >= 20);
+  const wet = f.time.filter((_, i) => i < 3 && f.precipitation_probability_max[i] >= 60), dry = f.precipitation_probability_max.slice(0, 5).every(p => p < 40), cold = Math.min(...f.temperature_2m_min.slice(0, 3)) <= 13, hot = Math.max(...f.temperature_2m_max.slice(0, 3)) >= 31, heavy = f.precipitation_sum.slice(0, 3).some(x => x >= 20);
   return [
-    ...(wet.length ? [{ icon: "🌧️", title: "Cover drying coffee and grain", why: `Rain is likely on ${wet.join(", ")}. Delay spraying too.`, priority: "High" as const }] : []),
+    ...(wet.length ? [{ icon: "🌧️", title: "Cover drying coffee and grain", why: `Rain is likely on ${wet.map(nice).join(", ")}. Delay spraying too.`, priority: "High" as const }] : []),
     ...(heavy ? [{ icon: "💧", title: "Open drainage channels", why: "20 mm or more of rain is forecast in one day.", priority: "Medium" as const }] : []),
     ...(dry ? [{ icon: "☀️", title: "Good days for sun-drying", why: "Low chance of rain for the next 5 days. Water the garden and nursery.", priority: "Medium" as const }] : []),
-    ...(hot ? [{ icon: "🌡️", title: "Give birds extra water and air", why: "31°C or more is forecast.", priority: "High" as const, dept: "Poultry" }] : [])
+    ...(hot ? [{ icon: "🌡️", title: "Give birds extra water and air", why: "31°C or more is forecast.", priority: "High" as const, dept: "Poultry" }] : []),
+    ...(cold ? [{ icon: "🧣", title: "Keep chicks and piglets warm at night", why: "13°C or less is forecast at night.", priority: "High" as const }] : [])
   ];
 }
 /** Suggestions worked out from the farm's own records. */
@@ -37,6 +56,7 @@ export function farmTips(recs: Rec[], today: string, tx: Tx[] = []): Tip[] {
     if (/broiler/i.test(x.bird) && age >= 40) tips.push({ icon: "🐔", title: `Sell batch ${x.code}`, why: `${x.alive} birds are ${age} days old.`, priority: "High", dept: "Poultry" });
     if (/layer/i.test(x.bird) && age >= 119 && age <= 140) tips.push({ icon: "🥚", title: `Move batch ${x.code} to layers mash`, why: `The birds are ${age} days old and close to laying.`, priority: "Medium", dept: "Poultry" });
     if (x.mortality > 5) tips.push({ icon: "⚠️", title: `Check batch ${x.code} with a vet`, why: `${x.mortality.toFixed(1)}% of the birds have died.`, priority: "High", dept: "Poultry" }); }
+  for (const a of of(recs, "Animal register")) { const due = String(a["Expected birth"] ?? ""), tag = String(a["Tag number"]); if (a.Pregnant !== "Yes" || !due || days(today, due) > 14 || of(recs, "Birth record").some(b => String(b["Mother tag"]).toLowerCase() === tag.toLowerCase() && days(String(b.Date), due) <= 45)) continue; tips.push({ icon: "🐄", title: `Prepare for ${tag} to give birth`, why: due < today ? `Was expected on ${due}.` : `Expected on ${due}.`, priority: "High" }); }
   const level: Record<string, number> = {}; for (const d of of(recs, "Stock in")) if (d["Reorder level"]) level[String(d.Item).trim().toLowerCase()] = n(d["Reorder level"]);
   for (const s of stock(recs)) { const l = level[s.item.toLowerCase()]; if (l != null ? s.qty <= l : s.bought > 0 && s.qty <= s.bought * 0.15) tips.push({ icon: "🌽", title: `Restock ${s.item}`, why: `${s.qty} ${s.unit} left.`, priority: s.qty <= 0 ? "High" : "Medium" }); }
   for (const h of of(recs, "Vaccination & deworming")) { const due = String(h["Next due"] ?? ""); if (due && days(today, due) <= 7 && !of(recs, "Vaccination & deworming").some(o => o["Animal or batch"] === h["Animal or batch"] && o["Vaccine or drug"] === h["Vaccine or drug"] && String(o.Date) > String(h.Date))) tips.push({ icon: "💉", title: `${h["Vaccine or drug"]} for ${h["Animal or batch"]}`, why: due < today ? `Was due on ${due}.` : `Due on ${due}.`, priority: due < today ? "High" : "Medium" }); }

@@ -12,8 +12,8 @@ Needs Node.js 22.6 or newer. Open this folder in Visual Studio Code (or Visual S
     npm run build
 
 ## Database (Supabase SQL Editor)
-- Existing His Grace project: run only the files you have not run yet, in order (`004_app_v1.sql`, then `005_app_v2.sql`, `006_lists.sql`, then `007_poultry.sql`).
-- Brand new project: run 001 to 007 in order, then make yourself owner:
+- Existing His Grace project: run only the files you have not run yet, in order (`004_app_v1.sql`, then `005_app_v2.sql`, `006_lists.sql`, `007_poultry.sql`, then `008_animals.sql`).
+- Brand new project: run 001 to 008 in order, then make yourself owner:
   `update profiles set role='owner', active=true where id=(select id from auth.users where email='YOU');`
 
 ## Deploy on Vercel
@@ -22,7 +22,7 @@ environment variable `SUPABASE_SERVICE_ROLE_KEY` and redeploy. Never commit that
 
 ## Who sees what
 - owner: everything; approves expenses and deletions
-- manager: everything except Reports, Approvals, Prices, Users, Audit; expenses need approval
+- manager: everything except Reports, Approvals, Prices, Users, Audit, Settings; expenses need approval
 - staff: this month's income and their own entries, tasks, animal health, stock in/out, documents, weather
 
 ## Good to know

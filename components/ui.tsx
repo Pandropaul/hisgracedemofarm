@@ -4,10 +4,10 @@ import { isValidElement, useMemo, useRef, useState, type ReactNode } from "react
 export type Me = { id: string; full_name: string; role: "owner" | "manager" | "staff"; active: boolean; job_title?: string | null };
 export type Dept = { id: number; name: string };
 export type Product = { id: number; name: string; unit: string; unit_price: number; department_id: number; category?: string | null; cost_price?: number | null; code?: string | null; description?: string | null; active?: boolean };
-export type Settings = { name?: string; address?: string; phone?: string; email?: string; tin?: string; footer?: string; logo?: string; background?: string };
+export type Settings = { name?: string; address?: string; phone?: string; email?: string; tin?: string; footer?: string; logo?: string; background?: string; location?: { name: string; lat: number; lon: number; rain?: number[] }; idle?: number };
 export const input = "w-full rounded-xl border border-green-900/20 bg-white px-3 py-2.5 outline-none focus:ring-4 focus:ring-yellow-300/60 read-only:bg-slate-100";
 export const btn = "rounded-full bg-green-900 px-4 py-2 font-medium text-white transition hover:brightness-110 active:scale-95 disabled:opacity-50";
-export const ghost = "rounded-full border border-green-900/20 bg-white px-3 py-1.5 text-sm text-green-900 hover:bg-yellow-100";
+export const ghost = "whitespace-nowrap rounded-full border border-green-900/20 bg-white px-3 py-1.5 text-sm text-green-900 hover:bg-yellow-100";
 export const Card = ({ children, title, action }: { children: ReactNode; title?: string; action?: ReactNode }) => (
   <section className="mb-4 rounded-2xl border border-green-900/10 bg-white p-4 shadow-sm">{(title || action) && <div className="mb-3 flex items-center justify-between gap-2"><h3 className="text-lg font-semibold text-green-900">{title}</h3>{action}</div>}{children}</section>);
 export const Field = ({ label, children }: { label: string; children: ReactNode }) => <div className="block text-sm text-slate-600"><label>{label}<div className="mt-1 text-base text-slate-900">{children}</div></label></div>;

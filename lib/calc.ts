@@ -100,3 +100,10 @@ export function age(birth: unknown, on = today()) {
   return on.slice(5) < b.slice(5) ? y - 1 : y;
 }
 export const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+/** births and young for one animal: birth records plus anything from before it was registered */
+export function breeding(recs: Rec[], animal: Rec["data"]) {
+  const tag = String(animal["Tag number"]).trim().toLowerCase(), list = of(recs, "Birth record").filter(b => String(b["Mother tag"]).trim().toLowerCase() === tag).sort((a, b) => String(b.Date).localeCompare(String(a.Date)));
+  const sum = (k: string) => list.reduce((a, b) => a + n(b[k]), 0), male = n(animal["Earlier young, male"]) + sum("Males"), female = n(animal["Earlier young, female"]) + sum("Females");
+  const young = n(animal["Earlier young, male"]) + n(animal["Earlier young, female"]) + sum("Born alive");
+  return { list, births: n(animal["Earlier births"]) + list.length, young, male, female, unknown: young - male - female, dead: sum("Born dead"), last: list[0]?.Date };
+}

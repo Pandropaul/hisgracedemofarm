@@ -12,7 +12,7 @@ export default function Bell({ me, go }: { me: Me; go: (t: string) => void }) {
       const [log, people] = await Promise.all([db.from("audit_log").select("*").order("id", { ascending: false }).limit(30), db.from("profiles").select("id,full_name")]);
       const names = Object.fromEntries((people.data ?? []).map(p => [p.id, p.full_name]));
       setList((log.data ?? []).map(x => { const who = names[x.user_id] ?? "System", d = x.new_data ?? {}, old = x.old_data ?? {}; let text = `${who} ${x.action === "INSERT" ? "added a" : "changed a"} ${what[x.table_name] ?? "record"}`, tab = "Audit";
-        if (!x.table_name) text = `${who} ${x.action === "SIGN IN" ? "signed in" : "signed out"}`;
+        if (!x.table_name) text = `${who} ${x.action === "SIGN IN" ? "signed in" : x.action === "TIMED OUT" ? "was signed out after no activity" : "signed out"}`;
         else if (x.table_name === "transactions") { tab = "Entries"; text = `${who} ${x.action === "INSERT" ? "added" : d.deleted_at ? "deleted" : d.status !== old.status ? d.status : "changed"} ${d.kind === "income" ? "income" : "expense"} ${ugx(n(d.amount))}${d.description ? ": " + d.description : ""}`; if (d.status === "pending") { text += " (needs your approval)"; tab = "Approvals"; } }
         else if (x.table_name === "records") text = `${who} ${x.action === "INSERT" ? "added" : d.deleted_at ? "deleted" : "updated"} ${d.form}`;
         else if (x.table_name === "delete_requests") { tab = "Approvals"; text = x.action === "INSERT" ? `${who} asked to delete an entry: ${d.reason}` : `${who} ${d.status} a delete request`; }

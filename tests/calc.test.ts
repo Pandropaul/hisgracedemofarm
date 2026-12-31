@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { totals, period, departments, stock, batches, assetValue, netPay, owed, animals, cashFlow, age, type Tx, type Rec } from "../lib/calc.ts";
-import { isBird, lists, nextBatch } from "../lib/forms.ts";
-import { farmTips, season } from "../lib/advice.ts";
+import { totals, period, departments, stock, batches, assetValue, netPay, owed, animals, cashFlow, age, breeding, type Tx, type Rec } from "../lib/calc.ts";
+import { PAGES, visible, isBird, lists, nextBatch } from "../lib/forms.ts";
+import { farmTips, season, taskTips, weatherTips, type Forecast } from "../lib/advice.ts";
 const tx = (kind: "income" | "expense", amount: number, department_id = 1) => ({ kind, amount, department_id, product_id: null, category: kind === "income" ? "Sales" : null }) as Tx;
 const r = (form: string, data: Rec["data"]) => ({ id: "x", form, data }) as Rec;
 test("totals", () => assert.deepEqual(totals([tx("income", 50000), tx("expense", 20000)]), { income: 50000, expense: 20000, profit: 30000, sales: 50000 }));
@@ -46,4 +46,24 @@ test("batch cost adds bird cost, stock used and marked entries; pending ones wai
 test("batch numbers and animal lists", () => {
   assert.equal(nextBatch("Layers", ["LY-002", "BR-009"]), "LY-003"); assert.equal(nextBatch("Ostrich", []), "OS-001");
   assert.ok(!lists("animal").some(isBird)); assert.ok(!["breed", "breedcattle", "breedgoat", "breedpig"].flatMap(lists).some(isBird));
+});
+
+test("births and young count per animal, by sex", () => {
+  const recs = [r("Birth record", { "Mother tag": "g-1", Date: "2026-05-01", "Born alive": 2, Males: 1, Females: 1 }), r("Birth record", { "Mother tag": "G-1", Date: "2026-11-01", "Born alive": 3, Females: 1, "Born dead": 1 }), r("Birth record", { "Mother tag": "G-2", Date: "2026-11-01", "Born alive": 9 })];
+  const b = breeding(recs, { "Tag number": "G-1", "Earlier births": 2, "Earlier young, male": 1, "Earlier young, female": 2 });
+  assert.deepEqual([b.births, b.young, b.male, b.female, b.unknown, b.dead, b.last], [4, 8, 2, 4, 2, 1, "2026-11-01"]);
+});
+test("season follows the place", () => {
+  const north = { name: "Gulu", lat: 2.77, lon: 32.3 }, name = (m: number, p?: typeof north) => season(m, 1, p)[0].name;
+  assert.equal(name(7), "Dry season"); assert.equal(name(7, north), "Main rains"); assert.equal(name(12, north), "Dry season");
+  assert.equal(season(1, 1, { ...north, rain: [200, 200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] })[0].name, "Rains begin");
+});
+test("tasks move away from rain", () => {
+  const f: Forecast = { time: ["2026-12-31", "2027-01-01", "2027-01-02"], weather_code: [61, 61, 1], temperature_2m_max: [25, 25, 25], temperature_2m_min: [12, 18, 18], precipitation_probability_max: [80, 90, 5], precipitation_sum: [9, 9, 0] };
+  const t = taskTips([{ id: "t", form: "Task", data: { Title: "Spray crops", Status: "To do", "Due date": "2027-01-01" } }, { id: "u", form: "Task", data: { Title: "Collect eggs", Status: "To do", "Due date": "2027-01-01" } }], f);
+  assert.equal(t.length, 1); assert.deepEqual(t[0].move, { id: "t", to: "2027-01-02" }); assert.ok(weatherTips(f).some(x => /warm/.test(x.title)));
+});
+test("fields appear when they apply", () => {
+  const show = (v: Record<string, string>) => PAGES["Livestock & plants"]["Animal register"].filter(f => visible("Animal register", f, v)).map(f => f.name);
+  assert.ok(!show({}).includes("Pregnant")); assert.ok(show({ Sex: "Female" }).includes("Earlier young, male")); assert.ok(show({ Sex: "Female", Pregnant: "Yes" }).includes("Expected birth")); assert.ok(show({ Sex: "Male" }).includes("Castrated"));
 });

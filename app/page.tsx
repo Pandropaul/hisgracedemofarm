@@ -1,22 +1,25 @@
 "use client";
 import { useEffect, useState } from "react";
-import { db, must } from "@/lib/supabase";
+import { db } from "@/lib/supabase";
 import { PAGES } from "@/lib/forms";
 import Auth from "@/components/Auth";
 import Dashboard from "@/components/Dashboard";
 import Adder from "@/components/Adder";
+import FarmSettings, { LocationSettings, SecuritySettings } from "@/components/FarmSettings";
+import Idle from "@/components/Idle";
+import { endSession, idleFor, touch } from "@/lib/session";
 import Bell from "@/components/Bell";
 import Documents from "@/components/Documents";
 import Entries, { type Sale } from "@/components/Entries";
-import { sky, skyName, type Forecast } from "@/lib/advice";
+import { HOME, sky, skyName, type Forecast } from "@/lib/advice";
 import { forecast } from "@/lib/weather";
 import Registers from "@/components/Registers";
 import Reports from "@/components/Reports";
 import Weather from "@/components/Weather";
 import { Approvals, Audit, Password, Prices, Users } from "@/components/Admin";
 import type { Dept, Me, Product, Settings } from "@/components/ui";
-const ICONS: Record<string, string> = { Dashboard: "🏡", Entries: "💰", "Tasks & harvest": "📋", Poultry: "🐔", "Livestock & plants": "🐄", "Animal health": "🐐", "Stock & transfers": "🌽", Assets: "🚜", Payroll: "💵", "Customers & registers": "📒", Documents: "🧾", Weather: "⛅", Reports: "📊", Approvals: "✅", Prices: "🏷️", Users: "👥", Audit: "🔍", Password: "🔑" };
-const OWNER_ONLY = ["Reports", "Approvals", "Prices", "Users", "Audit"], STAFF = ["Entries", "Tasks & harvest", "Documents", "Animal health", "Stock & transfers", "Weather", "Password"];
+const ICONS: Record<string, string> = { Dashboard: "🏡", Entries: "💰", "Tasks & harvest": "📋", Poultry: "🐔", "Livestock & plants": "🐄", "Animal health": "🐐", "Stock & transfers": "🌽", Assets: "🚜", Payroll: "💵", "Customers & registers": "📒", Documents: "🧾", Weather: "⛅", Reports: "📊", Approvals: "✅", Prices: "🏷️", Users: "👥", Audit: "🔍", Settings: "⚙️", Password: "🔑" };
+const OWNER_ONLY = ["Reports", "Approvals", "Prices", "Users", "Audit", "Settings"], STAFF = ["Entries", "Tasks & harvest", "Documents", "Animal health", "Stock & transfers", "Weather", "Password"];
 export default function Page() {
   const [state, setState] = useState<"loading" | "out" | "in" | "recovery">("loading"), [me, setMe] = useState<Me>(), [notice, setNotice] = useState("");
   const [tab, setTab] = useState("Dashboard"), [depts, setDepts] = useState<Dept[]>([]), [products, setProducts] = useState<Product[]>([]);
@@ -27,28 +30,36 @@ export default function Page() {
     setDepts(cached("departments", d.data as Dept[]) ?? []); setProducts(cached("products", p.data as Product[]) ?? []);
     const s = await db.from("app_settings").select("data").eq("id", 1).maybeSingle(); const kept = cached<Settings>("settings", s.data?.data); if (kept) setSettings(kept);
   };
+  const TIMED = "You were signed out because the app was not used for a while. Please sign in again.";
+  const leave = async (event: string, why = "") => { await endSession(event); setMe(undefined); setTab("Dashboard"); setSale(null); setNotice(why); setState("out"); };
+  const place = settings.location ?? HOME;
   const start = async () => {
     const { data: { session } } = await db.auth.getSession();
     if (!session) return setState("out");
+    if (idleFor() > (cached<Settings>("settings")?.idle ?? 5) * 60000) return leave("TIMED OUT", TIMED);
     const r = await db.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
     const profile: Me | null = r.data ?? (r.error ? cached<Me>("me") : null);
     if (!profile?.active || profile.id !== session.user.id) {
       await db.auth.signOut(); setNotice(r.error ? "Could not read your account: " + r.error.message : "Account not active. Ask the owner."); return setState("out");
     }
-    cached("me", profile); setMe(profile); await reload(); setNotice(""); setState("in"); forecast().then(setWx).catch(() => {});
+    cached("me", profile); setMe(profile); await reload(); setNotice(""); setState("in");
   };
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
     if (location.hash.includes("type=recovery")) setState("recovery"); else start();
+    // signing out in one tab signs out the others
+    const { data } = db.auth.onAuthStateChange(e => { if (e === "SIGNED_OUT") setState(s => s === "in" ? "out" : s); });
+    return () => data.subscription.unsubscribe();
   }, []);
+  useEffect(() => { if (state !== "in") return; setWx(undefined); forecast(place).then(setWx).catch(() => {}); }, [state, place.lat, place.lon]);
   if (state === "loading") return <p className="p-8 text-center">Loading…</p>;
-  if (state !== "in" || !me) return <Auth recovery={state === "recovery"} notice={notice} onDone={start} />;
+  if (state !== "in" || !me) return <Auth recovery={state === "recovery"} notice={notice} onDone={() => { touch(); start(); }} />;
   const tabs = Object.keys(ICONS).filter(t => me.role === "owner" || (me.role === "manager" ? !OWNER_ONLY.includes(t) : STAFF.includes(t)));
   const view = tabs.includes(tab) ? tab : tabs[0];
-  const signOut = async () => { if (navigator.onLine) await must(db.rpc("log_access", { event: "SIGN OUT" })).catch(() => {}); await db.auth.signOut(); localStorage.removeItem("me"); setMe(undefined); setTab("Dashboard"); setState("out"); };
+  const signOut = () => leave("SIGN OUT");
   const go = (t: string) => { setTab(t); setSale(null); scrollTo(0, 0); };
   const bg = settings.background || "/farm-bg.svg";
-  return (<Adder me={me} depts={depts} products={products} reload={reload}><div className="min-h-screen md:flex">
+  return (<Adder me={me} depts={depts} products={products} reload={reload}><Idle minutes={settings.idle ?? 5} onTimeout={() => leave("TIMED OUT", TIMED)} /><div className="min-h-screen md:flex">
     <nav className="flex gap-1 overflow-x-auto bg-green-950 p-3 text-white md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:flex-col md:overflow-y-auto print:hidden">
       <img src={settings.logo || "/icon-192.png"} alt="" className="mx-auto mb-2 hidden h-20 rounded-2xl bg-white p-1 md:block" />
       {tabs.map(t => <button key={t} onClick={() => go(t)} aria-current={t === view} className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-2 text-left ${t === view ? "bg-yellow-300 font-semibold text-slate-900" : "hover:bg-white/10"}`}>{ICONS[t]} {t}</button>)}
@@ -64,13 +75,13 @@ export default function Page() {
         </div>
         <header className="mx-auto mb-5 w-fit rounded-3xl bg-white/85 px-6 py-3 text-center text-2xl font-extrabold text-green-900 shadow-lg backdrop-blur md:text-4xl print:hidden">{settings.name || "HIS GRACE NSASA DEMO FARM"}</header>
         <h2 className="mb-3 w-fit rounded-full bg-white/85 px-4 py-1 text-xl font-bold text-green-900 print:hidden">{view}</h2>
-        {view === "Dashboard" && <Dashboard depts={depts} go={go} />}
+        {view === "Dashboard" && <Dashboard depts={depts} go={go} place={place} />}
         {view === "Entries" && <Entries me={me} depts={depts} products={products} reload={reload} onReceipt={x => { setTab("Documents"); setSale(x); scrollTo(0, 0); }} />}
         {PAGES[view] && <Registers key={view} page={view} me={me} depts={depts} />}
         {view === "Documents" && <Documents key={sale ? JSON.stringify(sale) : "d"} me={me} products={products} settings={settings} reload={reload} sale={sale} />}
-        {view === "Weather" && <Weather />}{view === "Reports" && <Reports depts={depts} products={products} settings={settings} />}
+        {view === "Weather" && <Weather place={place} me={me} go={go} />}{view === "Reports" && <Reports depts={depts} products={products} settings={settings} />}
         {view === "Approvals" && <Approvals depts={depts} />}{view === "Prices" && <Prices depts={depts} products={products} reload={reload} />}
-        {view === "Users" && <Users me={me} />}{view === "Audit" && <Audit />}{view === "Password" && <Password />}
+        {view === "Users" && <Users me={me} />}{view === "Audit" && <Audit />}{view === "Settings" && <><LocationSettings settings={settings} reload={reload} /><SecuritySettings settings={settings} reload={reload} /><FarmSettings settings={settings} reload={reload} /></>}{view === "Password" && <Password />}
       </div>
     </main>
   </div></Adder>);

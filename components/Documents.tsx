@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { all, db, must } from "@/lib/supabase";
 import { n, of, today, ugx, type Rec } from "@/lib/calc";
-import { shrink, toDataUrl } from "@/lib/image";
+import { toDataUrl } from "@/lib/image";
+import FarmSettings from "./FarmSettings";
 import { lists } from "@/lib/forms";
 import { loadPicks, type Picks } from "@/lib/picks";
 import type { Sale } from "./Entries";
@@ -50,7 +51,7 @@ function Tags({ recs, s }: { recs: Rec[]; s: Settings }) {
     {tags.length > 0 && <div className="paper grid grid-cols-2 gap-3 md:grid-cols-3">{tags.map(t => <div key={t.tag} className="flex break-inside-avoid items-center gap-3 rounded-2xl border-2 border-green-900 bg-yellow-300 p-3"><img src={t.qr} alt={`Code for ${t.tag}`} className="h-20 w-20 bg-white p-1" /><div className="min-w-0"><div className="text-2xl font-extrabold">{t.tag}</div><div>{t.type}</div><div className="text-sm">{t.breed}</div><div className="text-xs">{s.name}</div></div></div>)}</div>}</>;
 }
 export default function Documents({ me, products, settings, reload, sale }: { me: Me; products: Product[]; settings: Settings; reload: () => Promise<void>; sale: Sale | null }) {
-  const [tab, setTab] = useState(sale ? "Receipt" : "Receipt"), [d, setD] = useState<Doc>(sale ? { ...start(), Date: sale.date, lines: [{ item: sale.item, qty: String(sale.quantity), price: String(sale.price) }] } : start()), [recs, setRecs] = useState<Rec[]>([]), [picks, setPicks] = useState<Picks>({}), [view, setView] = useState<Doc | null>(null), [st, setSt] = useState<Settings>(settings);
+  const [tab, setTab] = useState(sale ? "Receipt" : "Receipt"), [d, setD] = useState<Doc>(sale ? { ...start(), Date: sale.date, lines: [{ item: sale.item, qty: String(sale.quantity), price: String(sale.price) }] } : start()), [recs, setRecs] = useState<Rec[]>([]), [picks, setPicks] = useState<Picks>({}), [view, setView] = useState<Doc | null>(null);
   const { busy, run, setMsg, note } = useAction(), tabs = ["Receipt", "Invoice", "Quotation", "Delivery note", "Animal tags", ...(me.role === "owner" ? ["Logo and details"] : [])];
   const load = async () => { setRecs(await all<Rec>("records")); setPicks(await loadPicks()); }; useEffect(() => { run(load, ""); }, []);
   const set = (k: keyof Doc) => (v: string) => setD(x => ({ ...x, [k]: v })), line = (i: number, patch: Partial<Line>) => setD({ ...d, lines: d.lines.map((l, j) => j === i ? { ...l, ...patch } : l) });
@@ -61,15 +62,11 @@ export default function Documents({ me, products, settings, reload, sale }: { me
       const r = await must(db.from("records").insert({ form: "Document", data }).select().single()) as Rec; setView(read(r)); setD(start(d.Type)); await load(); }, `${d.Type} saved.`); };
   const file = async (x: Doc) => { const p = await pdf(x, settings), name = `${x.Type} ${x.Number ?? ""}.pdf`.replace(/\s+/g, "-"); return { p, name, f: new File([p.output("blob")], name, { type: "application/pdf" }) }; };
   const share = (x: Doc) => run(async () => { const { f, p, name } = await file(x); if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: name, text: summary(x, settings) }); } catch (e) { if ((e as Error).name !== "AbortError") throw e; } } else { p.save(name); throw new Error("This browser cannot share files directly, so the PDF was downloaded. Attach it to your email or WhatsApp message."); } }, "");
-  const picture = (k: "logo" | "background", f?: File) => f && run(async () => { const b = await shrink(f, k === "logo" ? 400 : 1600, k === "logo" ? 0.9 : 0.6, k === "logo" ? "image/png" : "image/jpeg"); const url = await toDataUrl(b); setSt(x => ({ ...x, [k]: url })); }, "Picture ready. Press Save details to keep it.");
   const items = products.filter(p => p.active !== false), latest = useRef(products); latest.current = products; const t = sums(d), docs = recs.filter(r => r.form === "Document" && r.data.Type === tab).sort((a, b) => String(b.data.Number).localeCompare(String(a.data.Number)));
   return <>
     <div className="mb-3 flex flex-wrap gap-2 print:hidden">{tabs.map(x => <button key={x} className={x === tab ? "rounded-full bg-yellow-300 px-4 py-2 font-semibold" : ghost} onClick={() => { setTab(x); setMsg(""); if (["Receipt", "Invoice", "Quotation", "Delivery note"].includes(x)) setD({ ...d, Type: x }); }}>{x}</button>)}</div>
     {note}
-    {tab === "Animal tags" ? <Tags recs={recs} s={settings} /> : tab === "Logo and details" ? <Card title="Logo and details used on every document"><form className="grid gap-3 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); run(async () => { await must(db.from("app_settings").upsert({ id: 1, data: st })); await reload(); }, "Details saved."); }}>
-      {([["name", "Farm name"], ["address", "Address"], ["phone", "Phone"], ["email", "Email"], ["tin", "TIN"], ["footer", "Message at the bottom"]] as const).map(([k, l]) => <Field key={k} label={l}><input className={input} value={st[k] ?? ""} onChange={e => setSt({ ...st, [k]: e.target.value })} /></Field>)}
-      {(["logo", "background"] as const).map(k => <div key={k}><Field label={k === "logo" ? "Logo" : "Background photo for the app"}><input type="file" accept="image/png,image/jpeg" className={input} onChange={e => picture(k, e.target.files?.[0])} /></Field><img src={st[k] || (k === "logo" ? "/icon-192.png" : "/farm-bg.svg")} alt="" className="mt-2 h-24 rounded-xl" />{st[k] && <button type="button" className={`${ghost} mt-2`} onClick={() => setSt({ ...st, [k]: "" })}>Use the original</button>}</div>)}
-      <div><button className={btn} disabled={busy}>Save details</button></div></form></Card> : <>
+    {tab === "Animal tags" ? <Tags recs={recs} s={settings} /> : tab === "Logo and details" ? <FarmSettings settings={settings} reload={reload} /> : <>
     <Card title={`New ${d.Type.toLowerCase()}`}><form onSubmit={save}><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Field label="Date *"><input type="date" required className={input} value={d.Date} onChange={e => set("Date")(e.target.value)} /></Field><Box label="Customer *"><Combo kind="customer" label="Customer" required value={d.Customer} onChange={customer} options={picks.customer ?? []} /></Box>
       <Field label="Phone (for WhatsApp)"><input type="tel" className={input} value={d.Phone} onChange={e => set("Phone")(e.target.value)} /></Field><Field label="Email"><input type="email" className={input} value={d.Email} onChange={e => set("Email")(e.target.value)} /></Field><Field label="Address"><input className={input} value={d.Address} onChange={e => set("Address")(e.target.value)} /></Field>
